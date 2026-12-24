@@ -1,0 +1,843 @@
+<div class="admin-shell" [class.dark]="theme() === 'dark'">
+  <!-- Top Bar -->
+  <header class="adm-topbar">
+    <div class="adm-brand">
+      <span class="adm-brand-mark">DR</span>
+      <div>
+        <div class="adm-brand-title">De Rose Attorneys Inc.</div>
+        <div class="adm-brand-sub">Content &amp; RBAC Administration</div>
+      </div>
+    </div>
+
+    <div class="adm-topbar-actions">
+      <button type="button" class="adm-btn adm-btn-ghost" (click)="toggleTheme()" title="Toggle light/dark mode">
+        @if (theme() === 'light') {
+          <span>&#9790; Dark Mode</span>
+        } @else {
+          <span>&#9728; Light Mode</span>
+        }
+      </button>
+
+      <a routerLink="/" class="adm-btn adm-btn-ghost">View Live Site &nearr;</a>
+
+      @if (adminApi.currentUser(); as user) {
+        <div class="adm-user-pill">
+          <span class="adm-user-name">{{ user.fullName }}</span>
+          @if (user.isSuperUser) {
+            <span class="adm-badge adm-badge-brass">Super User</span>
+          }
+        </div>
+        <button type="button" class="adm-btn adm-btn-outline" (click)="signOut()">Sign Out</button>
+      }
+    </div>
+  </header>
+
+  <!-- Toast Banner -->
+  @if (toast(); as t) {
+    <div class="adm-toast" [class.adm-toast-error]="t.type === 'error'" role="status" aria-live="polite">
+      {{ t.text }}
+    </div>
+  }
+
+  <!-- Unauthenticated View -->
+  @if (!adminApi.isAuthenticated()) {
+    <main class="adm-auth-wrap">
+      <div class="adm-auth-card">
+        @if (authView() === 'login') {
+          <span class="adm-eyebrow">Admin Access</span>
+          <h1>Sign in to De Rose Admin</h1>
+          <p class="adm-muted">Manage blog resources, website wording, and role-based permissions.</p>
+
+          <form (ngSubmit)="submitLogin()" class="adm-form">
+            <label class="adm-field">
+              <span>Email Address</span>
+              <input type="email" [(ngModel)]="loginEmail" name="loginEmail" required placeholder="dane@groundworkwebcompany.com" />
+            </label>
+            <label class="adm-field">
+              <span>Password</span>
+              <input type="password" [(ngModel)]="loginPassword" name="loginPassword" required placeholder="Enter password" />
+            </label>
+            <button type="submit" class="adm-btn adm-btn-primary adm-btn-full" [disabled]="busy()">
+              {{ busy() ? 'Signing in...' : 'Sign In' }}
+            </button>
+          </form>
+
+          <div class="adm-auth-links">
+            <button type="button" class="adm-link-btn" (click)="authView.set('forgot')">
+              Forgot password?
+            </button>
+          </div>
+        } @else if (authView() === 'forgot') {
+          <span class="adm-eyebrow">Password Recovery</span>
+          <h1>Reset your password</h1>
+          <p class="adm-muted">
+            Super-user recovery is routed to <strong>dane&#64;groundworkwebcompany.com</strong>.
+            Enter your account email to generate a 15-minute reset token.
+          </p>
+
+          <form (ngSubmit)="submitForgotPassword()" class="adm-form">
+            <label class="adm-field">
+              <span>Account Email</span>
+              <input type="email" [(ngModel)]="forgotEmail" name="forgotEmail" required />
+            </label>
+            <button type="submit" class="adm-btn adm-btn-primary adm-btn-full" [disabled]="busy()">
+              {{ busy() ? 'Generating...' : 'Send Reset Token' }}
+            </button>
+          </form>
+
+          @if (devResetToken(); as code) {
+            <div class="adm-dev-notice">
+              <strong>Local Dev Reset Code:</strong> <code>{{ code }}</code>
+              <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="authView.set('reset')">
+                Enter Code &amp; Reset &rarr;
+              </button>
+            </div>
+          }
+
+          <div class="adm-auth-links">
+            <button type="button" class="adm-link-btn" (click)="authView.set('reset')">Already have a token?</button>
+            <button type="button" class="adm-link-btn" (click)="authView.set('login')">Back to Sign In</button>
+          </div>
+        } @else {
+          <span class="adm-eyebrow">Set New Password</span>
+          <h1>Complete Password Reset</h1>
+          <p class="adm-muted">Enter the reset token and choose a new password (minimum 8 characters).</p>
+
+          <form (ngSubmit)="submitResetPassword()" class="adm-form">
+            <label class="adm-field">
+              <span>Email</span>
+              <input type="email" [(ngModel)]="resetEmail" name="resetEmail" required />
+            </label>
+            <label class="adm-field">
+              <span>Reset Token</span>
+              <input type="text" [(ngModel)]="resetToken" name="resetToken" required placeholder="8-character code" />
+            </label>
+            <label class="adm-field">
+              <span>New Password</span>
+              <input type="password" [(ngModel)]="resetNewPassword" name="resetNewPassword" required minlength="8" />
+            </label>
+            <button type="submit" class="adm-btn adm-btn-primary adm-btn-full" [disabled]="busy()">
+              {{ busy() ? 'Updating...' : 'Reset Password' }}
+            </button>
+          </form>
+
+          <div class="adm-auth-links">
+            <button type="button" class="adm-link-btn" (click)="authView.set('login')">Back to Sign In</button>
+          </div>
+        }
+      </div>
+    </main>
+  } @else {
+    <!-- Authenticated Workspace -->
+    <div class="adm-workspace">
+      <nav class="adm-sidebar" aria-label="Admin sections">
+        <button
+          type="button"
+          class="adm-nav-item"
+          [class.active]="activeTab() === 'overview'"
+          [attr.aria-current]="activeTab() === 'overview' ? 'page' : null"
+          (click)="selectTab('overview')"
+        >
+          Overview &amp; Permissions
+        </button>
+
+        @if (can('blog:read')) {
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'blog'"
+            [attr.aria-current]="activeTab() === 'blog' ? 'page' : null"
+            (click)="selectTab('blog')"
+          >
+            Blog &amp; Resources
+          </button>
+        }
+
+        @if (can('content:read')) {
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'content'"
+            [attr.aria-current]="activeTab() === 'content' ? 'page' : null"
+            (click)="selectTab('content')"
+          >
+            Website Copy
+          </button>
+        }
+
+        @if (can('users:read')) {
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'users'"
+            [attr.aria-current]="activeTab() === 'users' ? 'page' : null"
+            (click)="selectTab('users')"
+          >
+            Users, Groups &amp; Roles
+          </button>
+        }
+      </nav>
+
+      <main class="adm-main">
+        <!-- OVERVIEW TAB -->
+        @if (activeTab() === 'overview') {
+          @if (adminApi.currentUser(); as user) {
+            <section class="adm-section">
+              <div class="adm-section-head">
+                <div>
+                  <span class="adm-eyebrow">Session &amp; Access</span>
+                  <h2>Welcome, {{ user.fullName }}</h2>
+                </div>
+              </div>
+
+              <div class="adm-cards-grid">
+                <div class="adm-card">
+                  <h3>Account</h3>
+                  <p class="adm-muted">{{ user.email }}</p>
+                  <div class="adm-pill-row">
+                    @if (user.isSuperUser) {
+                      <span class="adm-badge adm-badge-brass">Super User (All Permissions)</span>
+                    }
+                    @for (r of user.roles; track r.id) {
+                      <span class="adm-badge">Role: {{ r.name }}</span>
+                    }
+                    @for (g of user.groups; track g.id) {
+                      <span class="adm-badge">Group: {{ g.name }}</span>
+                    }
+                    @if (!user.isSuperUser && user.roles.length === 0 && user.groups.length === 0) {
+                      <span class="adm-badge adm-badge-warn">No roles or groups assigned</span>
+                    }
+                  </div>
+                </div>
+
+                <div class="adm-card">
+                  <h3>Effective CRUD Permissions</h3>
+                  <table class="adm-matrix">
+                    <thead>
+                      <tr>
+                        <th>Resource</th>
+                        <th>Read</th>
+                        <th>Create</th>
+                        <th>Update</th>
+                        <th>Delete</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of permissionMatrix; track row.scope) {
+                        <tr>
+                          <td>{{ row.label }}</td>
+                          @for (act of crudActions; track act) {
+                            <td>
+                              @if (can(row.scope + ':' + act)) {
+                                <span class="adm-check">&#10003;</span>
+                              } @else {
+                                <span class="adm-dash">&mdash;</span>
+                              }
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              </div>
+            </section>
+          }
+        }
+
+        <!-- BLOG TAB -->
+        @if (activeTab() === 'blog' && can('blog:read')) {
+          <section class="adm-section">
+            <div class="adm-section-head">
+              <div>
+                <span class="adm-eyebrow">Resources &amp; Insights</span>
+                <h2>Blog Articles</h2>
+              </div>
+              <div class="adm-head-actions">
+                @if (!can('blog:create') && !can('blog:update') && !can('blog:delete')) {
+                  <span class="adm-badge">Read-Only Access</span>
+                }
+                @if (can('blog:create')) {
+                  <button type="button" class="adm-btn adm-btn-primary" (click)="openNewArticle()">
+                    + New Article
+                  </button>
+                }
+              </div>
+            </div>
+
+            <div class="adm-toolbar">
+              <input
+                type="search"
+                class="adm-search"
+                placeholder="Search articles by title, category, or author..."
+                [ngModel]="articleSearch()"
+                (ngModelChange)="articleSearch.set($event)"
+              />
+            </div>
+
+            @if (editingArticle(); as draft) {
+              <div class="adm-card adm-editor-card">
+                <h3>{{ draft.id ? 'Edit Article' : 'Create New Article' }}</h3>
+                <div class="adm-form-grid">
+                  <label class="adm-field">
+                    <span>Title *</span>
+                    <input type="text" [(ngModel)]="draft.title" name="artTitle" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Slug (auto-generated if blank)</span>
+                    <input type="text" [(ngModel)]="draft.slug" name="artSlug" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Category</span>
+                    <input type="text" [(ngModel)]="draft.category" name="artCategory" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Author</span>
+                    <input type="text" [(ngModel)]="draft.author" name="artAuthor" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Read Time (minutes)</span>
+                    <input type="number" min="1" [(ngModel)]="draft.readTimeMinutes" name="artReadTime" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Image URL</span>
+                    <input type="text" [(ngModel)]="draft.imageUrl" name="artImage" />
+                  </label>
+                </div>
+                <label class="adm-checkbox">
+                  <input type="checkbox" [(ngModel)]="draft.isFeatured" name="artFeatured" />
+                  <span>Featured Article</span>
+                </label>
+                <label class="adm-field">
+                  <span>Excerpt</span>
+                  <textarea rows="2" [(ngModel)]="draft.excerpt" name="artExcerpt"></textarea>
+                </label>
+                <label class="adm-field">
+                  <span>Article Content (Plain Text / Paragraphs) *</span>
+                  <textarea rows="8" [(ngModel)]="draft.content" name="artContent"></textarea>
+                </label>
+                <div class="adm-form-actions">
+                  <button type="button" class="adm-btn adm-btn-primary" (click)="saveArticle()" [disabled]="busy()">
+                    {{ draft.id ? 'Save Changes' : 'Publish Article' }}
+                  </button>
+                  <button type="button" class="adm-btn adm-btn-outline" (click)="editingArticle.set(null)">
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            }
+
+            @if (previewArticle(); as preview) {
+              <div class="adm-card adm-editor-card">
+                <div class="adm-section-head">
+                  <div>
+                    <span class="adm-eyebrow">{{ preview.category }}</span>
+                    <h3>{{ preview.title }}</h3>
+                  </div>
+                  <button type="button" class="adm-btn adm-btn-outline" (click)="previewArticle.set(null)">Close</button>
+                </div>
+                <p class="adm-muted">By {{ preview.author }} &middot; {{ preview.readTimeMinutes }} min read</p>
+                <p><strong>{{ preview.excerpt }}</strong></p>
+                <pre class="adm-pre">{{ preview.content }}</pre>
+              </div>
+            }
+
+            <div class="adm-table-wrap">
+              <table class="adm-table">
+                <thead>
+                  <tr>
+                    <th>Title</th>
+                    <th>Category</th>
+                    <th>Author</th>
+                    <th>Published</th>
+                    <th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (art of filteredArticles(); track art.id) {
+                    <tr>
+                      <td>
+                        <strong>{{ art.title }}</strong>
+                        @if (art.isFeatured) {
+                          <span class="adm-badge adm-badge-brass">Featured</span>
+                        }
+                      </td>
+                      <td>{{ art.category }}</td>
+                      <td>{{ art.author }}</td>
+                      <td>{{ art.publishedAt | date: 'mediumDate' }}</td>
+                      <td class="adm-actions-cell">
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="previewArticle.set(art)">
+                          View
+                        </button>
+                        @if (can('blog:update')) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="openEditArticle(art)">
+                            Edit
+                          </button>
+                        }
+                        @if (can('blog:delete')) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteArticle(art)">
+                            Delete
+                          </button>
+                        }
+                      </td>
+                    </tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+        }
+
+        <!-- WEBSITE COPY TAB -->
+        @if (activeTab() === 'content' && can('content:read')) {
+          <section class="adm-section">
+            <div class="adm-section-head">
+              <div>
+                <span class="adm-eyebrow">Website Wording (Plain Text)</span>
+                <h2>Website Copy &amp; Practice Areas</h2>
+                <p class="adm-muted">Edit the words displayed on the live website. HTML structure is managed in code.</p>
+              </div>
+              <div class="adm-head-actions">
+                @if (!can('content:update')) {
+                  <span class="adm-badge">Read-Only Access</span>
+                }
+              </div>
+            </div>
+
+            @for (grp of groupedSiteContents(); track grp.page) {
+              <div class="adm-card">
+                <h3>{{ grp.page }} Copy</h3>
+                <dl class="adm-show-list">
+                  @for (item of grp.items; track item.id) {
+                    <div class="adm-show-row">
+                      <dt class="adm-copy-meta">
+                        <label [for]="'copy-' + item.id"><strong>{{ item.label }}</strong></label>
+                        <span class="adm-muted">{{ item.section }} &middot; <code>{{ item.key }}</code></span>
+                      </dt>
+                      <dd class="adm-show-value">
+                        <textarea
+                          [id]="'copy-' + item.id"
+                          rows="2"
+                          [ngModel]="contentDrafts()[item.id] ?? item.value"
+                          (ngModelChange)="updateDraft(item.id, $event)"
+                          [disabled]="!can('content:update')"
+                        ></textarea>
+                        @if (can('content:update')) {
+                          <div class="adm-copy-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="saveSiteContent(item)">
+                              Save
+                            </button>
+                          </div>
+                        }
+                      </dd>
+                    </div>
+                  }
+                </dl>
+              </div>
+            }
+
+            <!-- Practice Areas Copy -->
+            <div class="adm-section-head" style="margin-top: 28px;">
+              <div>
+                <h3>Practice Areas Copy</h3>
+              </div>
+              @if (can('content:create')) {
+                <button type="button" class="adm-btn adm-btn-outline" (click)="openNewArea()">+ New Practice Area</button>
+              }
+            </div>
+
+            @if (editingArea(); as areaDraft) {
+              <div class="adm-card adm-editor-card">
+                <h3>{{ areaDraft.id ? 'Edit Practice Area' : 'New Practice Area' }}</h3>
+                <div class="adm-form-grid">
+                  <label class="adm-field">
+                    <span>Title *</span>
+                    <input type="text" [(ngModel)]="areaDraft.title" name="paTitle" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Slug *</span>
+                    <input type="text" [(ngModel)]="areaDraft.slug" name="paSlug" [disabled]="!!areaDraft.id" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Display Order</span>
+                    <input type="number" [(ngModel)]="areaDraft.displayOrder" name="paOrder" />
+                  </label>
+                  <label class="adm-field">
+                    <span>Image URL</span>
+                    <input type="text" [(ngModel)]="areaDraft.imageUrl" name="paImg" />
+                  </label>
+                </div>
+                <label class="adm-field">
+                  <span>Summary</span>
+                  <textarea rows="2" [(ngModel)]="areaDraft.summary" name="paSummary"></textarea>
+                </label>
+                <label class="adm-field">
+                  <span>Full Description</span>
+                  <textarea rows="3" [(ngModel)]="areaDraft.description" name="paDesc"></textarea>
+                </label>
+                <label class="adm-field">
+                  <span>Services (one per line)</span>
+                  <textarea rows="4" [(ngModel)]="areaDraft.servicesText" name="paServices"></textarea>
+                </label>
+                <div class="adm-form-actions">
+                  <button type="button" class="adm-btn adm-btn-primary" (click)="savePracticeArea()">Save Practice Area</button>
+                  <button type="button" class="adm-btn adm-btn-outline" (click)="editingArea.set(null)">Cancel</button>
+                </div>
+              </div>
+            }
+
+            <div class="adm-cards-grid">
+              @for (area of practiceAreas(); track area.id) {
+                <div class="adm-card">
+                  <h4>{{ area.title }}</h4>
+                  <p class="adm-muted">{{ area.summary }}</p>
+                  <div class="adm-form-actions">
+                    @if (can('content:update')) {
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="openEditArea(area)">
+                        Edit Copy
+                      </button>
+                    }
+                    @if (can('content:delete')) {
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deletePracticeArea(area)">
+                        Delete
+                      </button>
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          </section>
+        }
+
+        <!-- USERS, GROUPS & ROLES TAB -->
+        @if (activeTab() === 'users' && can('users:read')) {
+          <section class="adm-section">
+            <div class="adm-section-head">
+              <div>
+                <span class="adm-eyebrow">Role-Based Access Control</span>
+                <h2>Users, Groups &amp; Roles</h2>
+              </div>
+              @if (!can('users:create') && !can('users:update') && !can('users:delete')) {
+                <span class="adm-badge">Read-Only Access</span>
+              }
+            </div>
+
+            <div class="adm-subtabs">
+              <button type="button" class="adm-subtab" [class.active]="usersSubTab() === 'users'" (click)="usersSubTab.set('users')">
+                Users ({{ users().length }})
+              </button>
+              <button type="button" class="adm-subtab" [class.active]="usersSubTab() === 'groups'" (click)="usersSubTab.set('groups')">
+                User Groups ({{ groups().length }})
+              </button>
+              <button type="button" class="adm-subtab" [class.active]="usersSubTab() === 'roles'" (click)="usersSubTab.set('roles')">
+                Roles ({{ roles().length }})
+              </button>
+            </div>
+
+            <!-- USERS SUBTAB -->
+            @if (usersSubTab() === 'users') {
+              <div class="adm-toolbar">
+                @if (can('users:create')) {
+                  <button type="button" class="adm-btn adm-btn-primary" (click)="openNewUser()">+ Create User</button>
+                }
+              </div>
+
+              @if (editingUser(); as uDraft) {
+                <div class="adm-card adm-editor-card">
+                  <h3>{{ uDraft.id ? 'Edit User' : 'Create User' }}</h3>
+                  <div class="adm-form-grid">
+                    <label class="adm-field">
+                      <span>Email *</span>
+                      <input type="email" [(ngModel)]="uDraft.email" name="uEmail" [disabled]="!!uDraft.id" />
+                    </label>
+                    <label class="adm-field">
+                      <span>Full Name *</span>
+                      <input type="text" [(ngModel)]="uDraft.fullName" name="uName" />
+                    </label>
+                    <label class="adm-field">
+                      <span>{{ uDraft.id ? 'New Password (leave blank to keep)' : 'Password (min 8 chars) *' }}</span>
+                      <input type="password" [(ngModel)]="uDraft.password" name="uPass" />
+                    </label>
+                  </div>
+                  <div class="adm-pill-row" style="margin: 12px 0;">
+                    <label class="adm-checkbox">
+                      <input type="checkbox" [(ngModel)]="uDraft.isActive" name="uActive" />
+                      <span>Active</span>
+                    </label>
+                    @if (adminApi.currentUser()?.isSuperUser) {
+                      <label class="adm-checkbox">
+                        <input type="checkbox" [(ngModel)]="uDraft.isSuperUser" name="uSuper" />
+                        <span>Super User</span>
+                      </label>
+                    }
+                  </div>
+                  <div class="adm-form-grid">
+                    <div>
+                      <strong>Direct Roles</strong>
+                      <div class="adm-check-list">
+                        @for (r of roles(); track r.id) {
+                          <label class="adm-checkbox">
+                            <input
+                              type="checkbox"
+                              [checked]="uDraft.roleIds.includes(r.id)"
+                              (change)="toggleUserRole(r.id)"
+                            />
+                            <span>{{ r.name }}</span>
+                          </label>
+                        }
+                      </div>
+                    </div>
+                    <div>
+                      <strong>User Groups</strong>
+                      <div class="adm-check-list">
+                        @for (g of groups(); track g.id) {
+                          <label class="adm-checkbox">
+                            <input
+                              type="checkbox"
+                              [checked]="uDraft.groupIds.includes(g.id)"
+                              (change)="toggleUserGroup(g.id)"
+                            />
+                            <span>{{ g.name }}</span>
+                          </label>
+                        }
+                        @if (groups().length === 0) {
+                          <span class="adm-muted">No groups created yet.</span>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                  <div class="adm-form-actions">
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="saveUser()">
+                      {{ uDraft.id ? 'Save User' : 'Create User' }}
+                    </button>
+                    <button type="button" class="adm-btn adm-btn-outline" (click)="editingUser.set(null)">Cancel</button>
+                  </div>
+                </div>
+              }
+
+              <div class="adm-table-wrap">
+                <table class="adm-table">
+                  <thead>
+                    <tr>
+                      <th>User</th>
+                      <th>Direct Roles</th>
+                      <th>Groups</th>
+                      <th>Permissions</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    @for (u of users(); track u.id) {
+                      <tr>
+                        <td>
+                          <strong>{{ u.fullName }}</strong>
+                          <div class="adm-muted">{{ u.email }}</div>
+                          @if (u.isSuperUser) {
+                            <span class="adm-badge adm-badge-brass">Super User</span>
+                          }
+                          @if (!u.isActive) {
+                            <span class="adm-badge adm-badge-warn">Inactive</span>
+                          }
+                        </td>
+                        <td>
+                          @for (r of u.roles; track r.id) {
+                            <span class="adm-badge">{{ r.name }}</span>
+                          }
+                        </td>
+                        <td>
+                          @for (g of u.groups; track g.id) {
+                            <span class="adm-badge">{{ g.name }}</span>
+                          }
+                        </td>
+                        <td>
+                          <span class="adm-muted">{{ u.effectivePermissions.length }} / 12</span>
+                        </td>
+                        <td class="adm-actions-cell">
+                          @if (can('users:update')) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="openEditUser(u)">Edit</button>
+                          }
+                          @if (can('users:delete') && !u.isSuperUser) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteUser(u)">Delete</button>
+                          }
+                        </td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+
+            <!-- GROUPS SUBTAB -->
+            @if (usersSubTab() === 'groups') {
+              <div class="adm-toolbar">
+                @if (can('users:create')) {
+                  <button type="button" class="adm-btn adm-btn-primary" (click)="openNewGroup()">+ Create Group</button>
+                }
+              </div>
+
+              @if (editingGroup(); as gDraft) {
+                <div class="adm-card adm-editor-card">
+                  <h3>{{ gDraft.id ? 'Edit User Group' : 'Create User Group' }}</h3>
+                  <div class="adm-form-grid">
+                    <label class="adm-field">
+                      <span>Group Name *</span>
+                      <input type="text" [(ngModel)]="gDraft.name" name="gName" placeholder="e.g. Editorial Team" />
+                    </label>
+                    <label class="adm-field">
+                      <span>Description</span>
+                      <input type="text" [(ngModel)]="gDraft.description" name="gDesc" />
+                    </label>
+                  </div>
+                  <div class="adm-form-grid" style="margin-top: 12px;">
+                    <div>
+                      <strong>Assigned Roles</strong>
+                      <div class="adm-check-list">
+                        @for (r of roles(); track r.id) {
+                          <label class="adm-checkbox">
+                            <input
+                              type="checkbox"
+                              [checked]="gDraft.roleIds.includes(r.id)"
+                              (change)="toggleGroupRole(r.id)"
+                            />
+                            <span>{{ r.name }}</span>
+                          </label>
+                        }
+                      </div>
+                    </div>
+                    <div>
+                      <strong>Group Members</strong>
+                      <div class="adm-check-list">
+                        @for (u of users(); track u.id) {
+                          <label class="adm-checkbox">
+                            <input
+                              type="checkbox"
+                              [checked]="gDraft.memberUserIds.includes(u.id)"
+                              (change)="toggleGroupMember(u.id)"
+                            />
+                            <span>{{ u.fullName }} ({{ u.email }})</span>
+                          </label>
+                        }
+                      </div>
+                    </div>
+                  </div>
+                  <div class="adm-form-actions">
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="saveGroup()">Save Group</button>
+                    <button type="button" class="adm-btn adm-btn-outline" (click)="editingGroup.set(null)">Cancel</button>
+                  </div>
+                </div>
+              }
+
+              <div class="adm-cards-grid">
+                @for (g of groups(); track g.id) {
+                  <div class="adm-card">
+                    <h4>{{ g.name }}</h4>
+                    <p class="adm-muted">{{ g.description || 'No description' }}</p>
+                    <div class="adm-pill-row">
+                      @for (r of g.roles; track r.id) {
+                        <span class="adm-badge adm-badge-brass">Role: {{ r.name }}</span>
+                      }
+                    </div>
+                    <p class="adm-muted" style="margin-top: 8px;">Members: {{ g.members.length }}</p>
+                    <div class="adm-form-actions">
+                      @if (can('users:update')) {
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="openEditGroup(g)">Edit</button>
+                      }
+                      @if (can('users:delete')) {
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteGroup(g)">Delete</button>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+
+            <!-- ROLES SUBTAB -->
+            @if (usersSubTab() === 'roles') {
+              <div class="adm-toolbar">
+                @if (can('users:create')) {
+                  <button type="button" class="adm-btn adm-btn-primary" (click)="openNewRole()">+ Create Role</button>
+                }
+              </div>
+
+              @if (editingRole(); as rDraft) {
+                <div class="adm-card adm-editor-card">
+                  <h3>{{ rDraft.id ? 'Edit Role' : 'Create Custom Role' }}</h3>
+                  <div class="adm-form-grid">
+                    <label class="adm-field">
+                      <span>Role Name *</span>
+                      <input type="text" [(ngModel)]="rDraft.name" name="rName" placeholder="e.g. Blog Editor" />
+                    </label>
+                    <label class="adm-field">
+                      <span>Description</span>
+                      <input type="text" [(ngModel)]="rDraft.description" name="rDesc" />
+                    </label>
+                  </div>
+
+                  <table class="adm-matrix" style="margin-top: 14px;">
+                    <thead>
+                      <tr>
+                        <th>Resource</th>
+                        <th>Read (Read-only)</th>
+                        <th>Create</th>
+                        <th>Update</th>
+                        <th>Delete</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (row of permissionMatrix; track row.scope) {
+                        <tr>
+                          <td>{{ row.label }}</td>
+                          @for (act of crudActions; track act) {
+                            <td>
+                              <input
+                                type="checkbox"
+                                [checked]="rDraft.permissions.includes(row.scope + ':' + act)"
+                                (change)="toggleRolePermission(row.scope + ':' + act)"
+                              />
+                            </td>
+                          }
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+
+                  <div class="adm-form-actions">
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="saveRole()">Save Role</button>
+                    <button type="button" class="adm-btn adm-btn-outline" (click)="editingRole.set(null)">Cancel</button>
+                  </div>
+                </div>
+              }
+
+              <div class="adm-cards-grid">
+                @for (r of roles(); track r.id) {
+                  <div class="adm-card">
+                    <div class="adm-section-head">
+                      <h4>{{ r.name }}</h4>
+                      @if (r.isSystem) {
+                        <span class="adm-badge adm-badge-brass">System</span>
+                      }
+                    </div>
+                    <p class="adm-muted">{{ r.description }}</p>
+                    <div class="adm-pill-row">
+                      @for (p of r.permissions; track p) {
+                        <span class="adm-badge">{{ p }}</span>
+                      }
+                    </div>
+                    <div class="adm-form-actions" style="margin-top: 12px;">
+                      @if (can('users:update')) {
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="openEditRole(r)">Edit Permissions</button>
+                      }
+                      @if (can('users:delete') && !r.isSystem) {
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteRole(r)">Delete</button>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+        }
+      </main>
+    </div>
+  }
+</div>

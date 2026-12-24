@@ -1,6 +1,7 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { ApiService, PracticeArea } from '../../services/api.service';
+import { SeoService } from '../../services/seo.service';
 
 @Component({
   selector: 'app-practice-areas',
@@ -8,13 +9,10 @@ import { ApiService, PracticeArea } from '../../services/api.service';
   template: `
     <section class="page-header">
       <div class="container">
-        <span class="eyebrow">Practice Areas</span>
-        <h1>Corporate &amp; commercial legal services.</h1>
+        <span class="eyebrow">{{ api.copy('practice.hero.eyebrow', 'Practice Areas') }}</span>
+        <h1>{{ api.copy('practice.hero.headline', 'Corporate, commercial & civil legal services.') }}</h1>
         <p class="lead">
-          CDR Attorneys Inc. focuses on four core areas of corporate and commercial
-          law for businesses in Sandton, Bedfordview and across Johannesburg.
-          Whatever the brief, you deal directly with an attorney who understands
-          both the law and your commercial objectives.
+          {{ api.copy('practice.hero.lead', 'De Rose Attorneys Inc. advises throughout South Africa as well as on international matters. Whatever the brief, you deal directly with an attorney who understands both the law and your commercial objectives.') }}
         </p>
       </div>
     </section>
@@ -41,16 +39,29 @@ import { ApiService, PracticeArea } from '../../services/api.service';
                     <li>{{ service }}</li>
                   }
                 </ul>
-                <a
-                  routerLink="/contact"
-                  [queryParams]="{ matter: area.title }"
-                  class="btn-primary"
-                >
-                  Discuss {{ area.title }}
-                </a>
+                <div class="area-actions">
+                  <a
+                    [routerLink]="['/practice-areas', area.slug]"
+                    class="btn-primary"
+                  >
+                    View {{ area.title }}
+                  </a>
+                  <a
+                    routerLink="/contact"
+                    [queryParams]="{ matter: area.title }"
+                    class="btn-secondary"
+                  >
+                    Discuss Matter
+                  </a>
+                </div>
               </div>
               <div class="area-media">
-                <img [src]="area.imageUrl" [alt]="area.title" />
+                <img
+                  [src]="area.imageUrl"
+                  [alt]="area.title"
+                  [attr.loading]="idx > 0 ? 'lazy' : null"
+                  [attr.fetchpriority]="idx === 0 ? 'high' : null"
+                />
               </div>
             </article>
           }
@@ -184,7 +195,8 @@ import { ApiService, PracticeArea } from '../../services/api.service';
   `,
 })
 export class PracticeAreasComponent implements OnInit {
-  private readonly api = inject(ApiService);
+  readonly api = inject(ApiService);
+  private readonly seo = inject(SeoService);
 
   readonly practiceAreas = signal<PracticeArea[]>([]);
   readonly loading = signal(true);
@@ -195,6 +207,33 @@ export class PracticeAreasComponent implements OnInit {
       next: (data) => {
         this.practiceAreas.set(data);
         this.loading.set(false);
+        this.seo.update({
+          title: 'Corporate, Commercial & Civil Practice Areas | De Rose Attorneys Inc.',
+          description:
+            'South African corporate, commercial, contract, litigation, labour, property, insolvency, and general civil legal services.',
+          path: '/practice-areas',
+          jsonLd: {
+            '@context': 'https://schema.org',
+            '@type': 'LegalService',
+            '@id': 'https://deroseattorneys.co.za/#legalservice',
+            name: 'De Rose Attorneys Inc.',
+            url: 'https://deroseattorneys.co.za/practice-areas',
+            areaServed: 'South Africa',
+            hasOfferCatalog: {
+              '@type': 'OfferCatalog',
+              name: 'South African Legal Services',
+              itemListElement: data.map((a) => ({
+                '@type': 'Offer',
+                itemOffered: {
+                  '@type': 'Service',
+                  name: a.title,
+                  description: a.summary,
+                  url: `https://deroseattorneys.co.za/practice-areas/${a.slug}`,
+                },
+              })),
+            },
+          },
+        });
       },
       error: () => {
         this.error.set('Unable to load practice areas from the server.');

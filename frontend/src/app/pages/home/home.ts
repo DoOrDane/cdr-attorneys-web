@@ -2,6 +2,7 @@ import { Component, OnInit, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.service';
+import { SeoService } from '../../services/seo.service';
 
 @Component({
   selector: 'app-home',
@@ -10,29 +11,19 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
     <section class="hero">
       <div class="container hero-grid">
         <div class="hero-copy">
-          <span class="eyebrow">Corporate &amp; Commercial Law &middot; Johannesburg</span>
-          <h1>Corporate and commercial counsel, practised with clarity.</h1>
+          <span class="eyebrow">{{ copy('home.hero.eyebrow', 'Corporate & Commercial Law · South Africa') }}</span>
+          <h1>{{ copy('home.hero.headline', 'Corporate and commercial counsel, practised with clarity.') }}</h1>
           <p class="hero-lead">
-            CDR Attorneys Inc. advises businesses across Sandton, Bedfordview and
-            greater Johannesburg on commercial contracts, corporate structuring,
-            High Court litigation, and commercial debt recovery.
+            {{ copy('home.hero.lead', 'A modern, independent law firm combining legal expertise with commercial understanding. We deliver practical, strategic and personalised legal solutions to businesses and individuals across South Africa.') }}
           </p>
           <div class="hero-actions">
-            <a routerLink="/practice-areas" class="btn-primary">Explore practice areas</a>
-            <a routerLink="/contact" class="btn-secondary">Arrange a consultation</a>
+            <a routerLink="/practice-areas" class="btn-primary">{{ copy('home.hero.ctaPrimary', 'Explore practice areas') }}</a>
+            <a routerLink="/contact" class="btn-secondary">{{ copy('home.hero.ctaSecondary', 'Arrange a consultation') }}</a>
           </div>
           <dl class="hero-facts">
             <div>
-              <dt>Jurisdiction</dt>
-              <dd>High Court &amp; Magistrate's Court</dd>
-            </div>
-            <div>
               <dt>Focus</dt>
-              <dd>Corporate, Contracts &amp; Recovery</dd>
-            </div>
-            <div>
-              <dt>Direct Line</dt>
-              <dd><a href="tel:0813277331">081 327 7331</a></dd>
+              <dd>{{ copy('home.hero.focus', 'Corporate, Contracts & Recovery') }}</dd>
             </div>
           </dl>
         </div>
@@ -41,11 +32,12 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
           <figure class="media-frame">
             <img
               src="/assets/images/sandton-architecture.jpg"
-              alt="Modern corporate building in Sandton, Johannesburg"
+              alt="De Rose Attorneys Inc. corporate practice"
+              fetchpriority="high"
             />
             <figcaption>
-              <span>Sandton &amp; Bedfordview</span>
-              <span>Commercial Practice</span>
+              <span>South Africa</span>
+              <span>Corporate &amp; Commercial Practice</span>
             </figcaption>
           </figure>
         </div>
@@ -55,23 +47,17 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
     <section class="ethos-band">
       <div class="container ethos-inner">
         <div class="ethos-quote">
-          <span class="eyebrow">Our Approach</span>
+          <span class="eyebrow">{{ copy('home.ethos.eyebrow', 'Our Approach') }}</span>
           <blockquote>
-            &ldquo;The law rewards preparation and clarity. We bring both to every
-            brief, and treat each commercial matter as if it were our own.&rdquo;
+            &ldquo;{{ copy('home.ethos.quote', 'The law rewards preparation and clarity. We bring both to every brief, and treat each commercial matter as if it were our own.') }}&rdquo;
           </blockquote>
         </div>
         <div class="ethos-body">
           <p>
-            CDR Attorneys Inc. exists to give companies a sharper commercial edge.
-            We pair rigorous legal training with an MBA-informed understanding of
-            business, so our advice accounts for the deal, the numbers, and the
-            relationship &mdash; not just the statute book.
+            {{ copy('home.ethos.body1', 'De Rose Attorneys Inc. exists to give companies a sharper commercial edge. We pair rigorous legal training with an MBA-informed understanding of business, so our advice accounts for the deal, the numbers, and the relationship — not just the statute book.') }}
           </p>
           <p>
-            From a single supply agreement to urgent High Court litigation or
-            structured debt recovery, you deal directly with your attorney rather
-            than a rotating cast of juniors.
+            {{ copy('home.ethos.body2', 'From a single supply agreement to urgent High Court litigation or structured debt recovery, you deal directly with your attorney rather than a rotating cast of juniors.') }}
           </p>
         </div>
       </div>
@@ -81,8 +67,8 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
       <div class="container">
         <div class="section-header">
           <div>
-            <span class="eyebrow">Practice Areas</span>
-            <h2>Focused corporate and commercial legal services.</h2>
+            <span class="eyebrow">{{ copy('home.practice.eyebrow', 'Practice Areas') }}</span>
+            <h2>{{ copy('home.practice.headline', 'Focused corporate and commercial legal services.') }}</h2>
           </div>
           <a routerLink="/practice-areas" class="text-link">View full scope &rarr;</a>
         </div>
@@ -95,8 +81,7 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
           <div class="practice-list">
             @for (area of practiceAreas(); track area.id) {
               <a
-                [routerLink]="['/practice-areas']"
-                [fragment]="area.slug"
+                [routerLink]="['/practice-areas', area.slug]"
                 class="practice-row"
               >
                 <span class="row-index">0{{ area.displayOrder }}</span>
@@ -115,12 +100,13 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
         <div class="firm-media">
           <img
             src="/assets/images/executive-boardroom.jpg"
-            alt="CDR Attorneys Inc. executive boardroom"
+            alt="De Rose Attorneys Inc. executive boardroom"
+            loading="lazy"
           />
         </div>
         <div class="firm-copy">
-          <span class="eyebrow">Why Clients Retain Us</span>
-          <h2>A practice built around outcomes, not the billing clock.</h2>
+          <span class="eyebrow">{{ copy('home.firm.eyebrow', 'Why Clients Retain Us') }}</span>
+          <h2>{{ copy('home.firm.headline', 'A practice built around outcomes, not the billing clock.') }}</h2>
           <ul class="principles">
             <li>
               <strong>Direct principal access.</strong>
@@ -143,54 +129,18 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
       </div>
     </section>
 
-    <section class="section">
-      <div class="container">
-        <div class="section-header">
-          <div>
-            <span class="eyebrow">Resources &amp; Insights</span>
-            <h2>Practical commentary for South African business.</h2>
-          </div>
-          <a routerLink="/resources" class="text-link">All articles &rarr;</a>
-        </div>
-
-        @if (loadingArticles()) {
-          <p class="status-note">Loading latest articles&hellip;</p>
-        } @else if (articlesError()) {
-          <p class="status-note error">{{ articlesError() }}</p>
-        } @else {
-          <div class="insights-grid">
-            @for (article of articles().slice(0, 3); track article.id) {
-              <a [routerLink]="['/resources', article.slug]" class="insight-card">
-                <div class="insight-meta">
-                  <span>{{ article.category }}</span>
-                  <span>{{ article.readTimeMinutes }} min read</span>
-                </div>
-                <h3>{{ article.title }}</h3>
-                <p>{{ article.excerpt }}</p>
-                <div class="insight-footer">
-                  <span>{{ article.publishedAt | date: 'mediumDate' }}</span>
-                  <span class="read-more">Read article &rarr;</span>
-                </div>
-              </a>
-            }
-          </div>
-        }
-      </div>
-    </section>
-
     <section class="cta-band">
       <div class="container cta-inner">
         <div>
-          <span class="eyebrow">Speak With Us</span>
-          <h2>Tell us about your commercial matter.</h2>
+          <span class="eyebrow">{{ copy('home.cta.eyebrow', 'Speak With Us') }}</span>
+          <h2>{{ copy('home.cta.headline', 'Tell us about your commercial matter.') }}</h2>
           <p>
-            A brief, confidential conversation is the best place to start. We will
-            give you a candid view of your position and how we can assist.
+            {{ copy('home.cta.body', 'A brief, confidential conversation is the best place to start. We will give you a candid view of your position and how we can assist.') }}
           </p>
         </div>
         <div class="cta-actions">
           <a routerLink="/contact" class="btn-primary">Send an enquiry</a>
-          <a href="tel:0813277331" class="btn-secondary">Call 081 327 7331</a>
+          <a [href]="api.phoneHref(api.copy('contact.phone', '081 327 7331'))" class="btn-secondary">Call {{ api.copy('contact.phone', '081 327 7331') }}</a>
         </div>
       </div>
     </section>
@@ -235,7 +185,7 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
 
     .hero-facts {
       display: grid;
-      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-columns: minmax(0, 1fr);
       gap: 20px;
       padding-top: 24px;
       border-top: 1px solid var(--border-hairline);
@@ -598,11 +548,23 @@ import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.ser
       .hero-facts {
         grid-template-columns: 1fr;
       }
+
+      .hero-actions,
+      .cta-actions {
+        flex-direction: column;
+        align-items: stretch;
+      }
+
+      .hero-actions a,
+      .cta-actions a {
+        width: 100%;
+      }
     }
   `,
 })
 export class HomeComponent implements OnInit {
-  private readonly api = inject(ApiService);
+  readonly api = inject(ApiService);
+  private readonly seo = inject(SeoService);
 
   readonly practiceAreas = signal<PracticeArea[]>([]);
   readonly loadingAreas = signal(true);
@@ -612,7 +574,18 @@ export class HomeComponent implements OnInit {
   readonly loadingArticles = signal(true);
   readonly articlesError = signal<string | null>(null);
 
+  copy(key: string, fallback: string): string {
+    return this.api.copy(key, fallback);
+  }
+
   ngOnInit(): void {
+    this.seo.update({
+      title: 'De Rose Attorneys Inc. | Corporate, Commercial & Civil Law — South Africa',
+      description:
+        'De Rose Attorneys Inc. advises throughout South Africa and on international matters across corporate, commercial, labour, property, insolvency, and civil law.',
+      path: '/',
+    });
+    this.api.loadSiteContent();
     this.api.getPracticeAreas().subscribe({
       next: (data) => {
         this.practiceAreas.set(data);

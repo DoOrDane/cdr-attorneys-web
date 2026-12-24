@@ -2,6 +2,7 @@ import { Component, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe } from '@angular/common';
 import { ActivatedRoute, RouterLink } from '@angular/router';
 import { ApiService, ArticleDetail } from '../../services/api.service';
+import { SeoService } from '../../services/seo.service';
 
 @Component({
   selector: 'app-article-detail',
@@ -142,6 +143,7 @@ import { ApiService, ArticleDetail } from '../../services/api.service';
 export class ArticleDetailComponent implements OnInit {
   private readonly route = inject(ActivatedRoute);
   private readonly api = inject(ApiService);
+  private readonly seo = inject(SeoService);
 
   readonly article = signal<ArticleDetail | null>(null);
   readonly loading = signal(true);
@@ -167,6 +169,12 @@ export class ArticleDetailComponent implements OnInit {
       next: (data) => {
         this.article.set(data);
         this.loading.set(false);
+        this.seo.update({
+          title: `${data.title} | CDR Attorneys Inc.`,
+          description: data.excerpt || data.title,
+          path: `/resources/${data.slug}`,
+          type: 'article',
+        });
       },
       error: () => {
         this.error.set('The requested article could not be found.');

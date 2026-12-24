@@ -1,80 +1,166 @@
+using System.Security.Cryptography;
 using CdrAttorneys.Api.Models;
+using CdrAttorneys.Api.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace CdrAttorneys.Api.Data;
 
 public static class DbInitializer
 {
-    public static async Task SeedAsync(AppDbContext db)
+    public static async Task SeedAsync(AppDbContext db, AuthService authService)
     {
-        if (!await db.PracticeAreas.AnyAsync())
+        var desiredAreas = new List<PracticeArea>
         {
-            db.PracticeAreas.AddRange(
-                new PracticeArea
+            new()
+            {
+                Slug = "corporate-commercial-law",
+                Title = "Corporate & Commercial Law",
+                Summary = "Company formation, shareholder and partnership agreements, mergers and acquisitions, and commercial advisory throughout South Africa and on international matters.",
+                Description = "From company formation and shareholder agreements to mergers and acquisitions, we deliver corporate and commercial law services that give businesses a clear commercial footing.",
+                Services =
+                [
+                    "Company formation & CIPC registration",
+                    "Shareholder & partnership agreements",
+                    "Mergers, acquisitions & disposals",
+                    "Corporate governance & Companies Act advisory"
+                ],
+                ImageUrl = "/assets/images/executive-boardroom.jpg",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Slug = "contract-drafting-advisory",
+                Title = "Contract Drafting & Advisory",
+                Summary = "Precisely drafted, negotiated and reviewed commercial contracts that protect your business, allocate risk fairly and stand up to scrutiny.",
+                Description = "We draft, negotiate and review commercial contracts that protect your business, allocate risk fairly and hold up under scrutiny — the backbone of every sound commercial relationship.",
+                Services =
+                [
+                    "Commercial & supply agreements",
+                    "Service level agreements (SLAs)",
+                    "Standard terms, conditions & policies",
+                    "Contract review, risk audit & negotiation"
+                ],
+                ImageUrl = "/assets/images/contract-signing.jpg",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Slug = "commercial-litigation-dispute-resolution",
+                Title = "Commercial Litigation & Dispute Resolution",
+                Summary = "Strategic representation in commercial disputes — from negotiation and mediation to High Court litigation and arbitration.",
+                Description = "When a commercial dispute must be resolved or defended, we pursue the most efficient route to a sound outcome — from negotiation and mediation to High Court litigation and arbitration.",
+                Services =
+                [
+                    "High Court & Magistrate's Court litigation",
+                    "Commercial mediation & arbitration",
+                    "Urgent & interdict applications",
+                    "Breach of contract & shareholder disputes"
+                ],
+                ImageUrl = "/assets/images/johannesburg-courthouse.jpg",
+                DisplayOrder = 3
+            },
+            new()
+            {
+                Slug = "debt-collection-recovery",
+                Title = "Debt Collection & Recovery",
+                Summary = "Firm, efficient commercial debt collection and recovery, fully documented and reported at every stage of the process.",
+                Description = "Recovering what your business is owed should be firm, efficient and well-documented. We manage commercial debt collection and recovery end to end, with clear reporting at every stage.",
+                Services =
+                [
+                    "Statutory & commercial letters of demand",
+                    "Summons, default & summary judgment",
+                    "Warrants of execution & asset attachment",
+                    "Ongoing commercial collections management"
+                ],
+                ImageUrl = "/assets/images/sandton-architecture.jpg",
+                DisplayOrder = 4
+            },
+            new()
+            {
+                Slug = "labour-employment-law",
+                Title = "Labour & Employment Law",
+                Summary = "Practical workplace and employment counsel for employers and executives, from contracts and disciplinary processes to CCMA and Labour Court representation.",
+                Description = "We advise employers and senior executives across South Africa on compliant employment structuring, workplace disputes, restructuring, and representation before the CCMA, bargaining councils, and the Labour Court.",
+                Services =
+                [
+                    "Employment contracts, policies & restraint of trade",
+                    "Disciplinary inquiries & dismissal advisory",
+                    "CCMA, bargaining council & Labour Court representation",
+                    "Retrenchments (Section 189) & workplace restructuring"
+                ],
+                ImageUrl = "/assets/images/labour-employment-law.png",
+                DisplayOrder = 5
+            },
+            new()
+            {
+                Slug = "property-sectional-title-law",
+                Title = "Property & Sectional Title Law",
+                Summary = "Commercial and residential property advisory, lease agreements, sectional title governance, body corporate disputes, and property-related litigation.",
+                Description = "From commercial leases and property sale agreements to sectional title scheme disputes and CSOS matters, we provide clear, commercially grounded property law counsel.",
+                Services =
+                [
+                    "Commercial & residential lease drafting and disputes",
+                    "Sale of property & development agreements",
+                    "Sectional title, body corporate & CSOS disputes",
+                    "Evictions & property-related interdicts"
+                ],
+                ImageUrl = "/assets/images/property-sectional-title.png",
+                DisplayOrder = 6
+            },
+            new()
+            {
+                Slug = "insolvency-liquidation",
+                Title = "Insolvency & Liquidation",
+                Summary = "Decisive representation in liquidations, sequestrations, business rescue proceedings, and creditor claims under South African insolvency law.",
+                Description = "When financial distress threatens a business or recovery requires formal insolvency steps, we act swiftly on liquidation applications, sequestrations, business rescue advisory, and creditor protection.",
+                Services =
+                [
+                    "Voluntary & compulsory liquidation applications",
+                    "Sequestration & rehabilitation applications",
+                    "Business rescue advisory & creditor representation",
+                    "Insolvency enquiries & disputed claims"
+                ],
+                ImageUrl = "/assets/images/insolvency-liquidation.png",
+                DisplayOrder = 7
+            },
+            new()
+            {
+                Slug = "general-civil-law",
+                Title = "General Civil Law",
+                Summary = "Broad civil litigation, delictual claims, contractual disputes, and High Court and Magistrate's Court representation across South Africa.",
+                Description = "Beyond corporate and commercial mandates, we represent individuals and businesses in general civil disputes, motion proceedings, and trial litigation across South African courts.",
+                Services =
+                [
+                    "High Court & Magistrate's Court civil litigation",
+                    "Delictual & damages claims",
+                    "Motion proceedings & urgent applications",
+                    "Settlement negotiations & enforcement of orders"
+                ],
+                ImageUrl = "/assets/images/general-civil-law.png",
+                DisplayOrder = 8
+            }
+        };
+
+        foreach (var area in desiredAreas)
+        {
+            var existing = await db.PracticeAreas.FirstOrDefaultAsync(p => p.Slug == area.Slug);
+            if (existing is null)
+            {
+                db.PracticeAreas.Add(area);
+            }
+            else
+            {
+                if (area.Slug == "corporate-commercial-law" &&
+                    (existing.Summary.Contains("Johannesburg") || existing.Description.Contains("Johannesburg")))
                 {
-                    Slug = "corporate-commercial-law",
-                    Title = "Corporate & Commercial Law",
-                    Summary = "Company formation, shareholder and partnership agreements, mergers and acquisitions, and day-to-day commercial advisory for businesses in Johannesburg.",
-                    Description = "From company formation and shareholder agreements to mergers and acquisitions, we deliver corporate and commercial law services that give Johannesburg businesses a clear commercial footing.",
-                    Services =
-                    [
-                        "Company formation & CIPC registration",
-                        "Shareholder & partnership agreements",
-                        "Mergers, acquisitions & disposals",
-                        "Corporate governance & Companies Act advisory"
-                    ],
-                    ImageUrl = "/assets/images/executive-boardroom.jpg",
-                    DisplayOrder = 1
-                },
-                new PracticeArea
-                {
-                    Slug = "contract-drafting-advisory",
-                    Title = "Contract Drafting & Advisory",
-                    Summary = "Precisely drafted, negotiated and reviewed commercial contracts that protect your business, allocate risk fairly and stand up to scrutiny.",
-                    Description = "We draft, negotiate and review commercial contracts that protect your business, allocate risk fairly and hold up under scrutiny — the backbone of every sound commercial relationship.",
-                    Services =
-                    [
-                        "Commercial & supply agreements",
-                        "Service level agreements (SLAs)",
-                        "Standard terms, conditions & policies",
-                        "Contract review, risk audit & negotiation"
-                    ],
-                    ImageUrl = "/assets/images/contract-signing.jpg",
-                    DisplayOrder = 2
-                },
-                new PracticeArea
-                {
-                    Slug = "commercial-litigation-dispute-resolution",
-                    Title = "Commercial Litigation & Dispute Resolution",
-                    Summary = "Strategic representation in commercial disputes — from negotiation and mediation to High Court litigation and arbitration.",
-                    Description = "When a commercial dispute must be resolved or defended, we pursue the most efficient route to a sound outcome — from negotiation and mediation to High Court litigation and arbitration.",
-                    Services =
-                    [
-                        "High Court & Magistrate's Court litigation",
-                        "Commercial mediation & arbitration",
-                        "Urgent & interdict applications",
-                        "Breach of contract & shareholder disputes"
-                    ],
-                    ImageUrl = "/assets/images/johannesburg-courthouse.jpg",
-                    DisplayOrder = 3
-                },
-                new PracticeArea
-                {
-                    Slug = "debt-collection-recovery",
-                    Title = "Debt Collection & Recovery",
-                    Summary = "Firm, efficient commercial debt collection and recovery, fully documented and reported at every stage of the process.",
-                    Description = "Recovering what your business is owed should be firm, efficient and well-documented. We manage commercial debt collection and recovery end to end, with clear reporting at every stage.",
-                    Services =
-                    [
-                        "Statutory & commercial letters of demand",
-                        "Summons, default & summary judgment",
-                        "Warrants of execution & asset attachment",
-                        "Ongoing commercial collections management"
-                    ],
-                    ImageUrl = "/assets/images/sandton-architecture.jpg",
-                    DisplayOrder = 4
+                    existing.Summary = area.Summary;
+                    existing.Description = area.Description;
                 }
-            );
+                if (existing.ImageUrl != area.ImageUrl && area.DisplayOrder >= 5)
+                {
+                    existing.ImageUrl = area.ImageUrl;
+                }
+            }
         }
 
         if (!await db.Articles.AnyAsync())
@@ -251,6 +337,563 @@ public static class DbInitializer
                     ImageUrl = "/assets/images/contract-signing.jpg"
                 }
             );
+        }
+
+        await db.SaveChangesAsync();
+
+        await SeedRbacAsync(db, authService);
+        await SeedSiteContentAsync(db);
+    }
+
+    private static async Task SeedRbacAsync(AppDbContext db, AuthService authService)
+    {
+        if (!await db.Roles.AnyAsync())
+        {
+            db.Roles.AddRange(
+                new Role
+                {
+                    Name = "Super Admin",
+                    Description = "Full access to all blog, website copy, and user/RBAC management.",
+                    IsSystem = true,
+                    Permissions = [.. Permissions.All]
+                },
+                new Role
+                {
+                    Name = "Blog Editor",
+                    Description = "Can view, create, edit, and delete blog articles & resources.",
+                    IsSystem = false,
+                    Permissions = [Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate, Permissions.BlogDelete]
+                },
+                new Role
+                {
+                    Name = "Web Editor",
+                    Description = "Can view, create, and edit website copy and practice area wording.",
+                    IsSystem = false,
+                    Permissions = [Permissions.ContentRead, Permissions.ContentCreate, Permissions.ContentUpdate]
+                },
+                new Role
+                {
+                    Name = "Read-Only Auditor",
+                    Description = "Read-only access across blog articles, website copy, and user directory.",
+                    IsSystem = false,
+                    Permissions = [Permissions.BlogRead, Permissions.ContentRead, Permissions.UsersRead]
+                }
+            );
+            await db.SaveChangesAsync();
+        }
+
+        if (!await db.Users.AnyAsync(u => u.Email == "dane@groundworkwebcompany.com"))
+        {
+            var superAdminRole = await db.Roles.FirstAsync(r => r.Name == "Super Admin");
+            var superUser = new User
+            {
+                Email = "dane@groundworkwebcompany.com",
+                FullName = "Dane (Groundwork Web Company)",
+                IsSuperUser = true,
+                IsActive = true
+            };
+            var randomPassword = Convert.ToBase64String(RandomNumberGenerator.GetBytes(18));
+            superUser.PasswordHash = authService.HashPassword(superUser, randomPassword);
+            superUser.UserRoles.Add(new UserRole { RoleId = superAdminRole.Id });
+
+            db.Users.Add(superUser);
+            await db.SaveChangesAsync();
+        }
+    }
+
+    private static async Task SeedSiteContentAsync(AppDbContext db)
+    {
+        var items = new List<SiteContent>
+        {
+            new()
+            {
+                Key = "home.hero.eyebrow",
+                Page = "Home",
+                Section = "Hero",
+                Label = "Hero Eyebrow",
+                Value = "Corporate & Commercial Law · South Africa",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Key = "home.hero.headline",
+                Page = "Home",
+                Section = "Hero",
+                Label = "Hero Headline",
+                Value = "Corporate and commercial counsel, practised with clarity.",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Key = "home.hero.lead",
+                Page = "Home",
+                Section = "Hero",
+                Label = "Hero Lead Paragraph",
+                Value = "A modern, independent law firm combining legal expertise with commercial understanding. We deliver practical, strategic and personalised legal solutions to businesses and individuals across South Africa.",
+                DisplayOrder = 3
+            },
+            new()
+            {
+                Key = "home.hero.ctaPrimary",
+                Page = "Home",
+                Section = "Hero",
+                Label = "Primary Button Text",
+                Value = "Explore practice areas",
+                DisplayOrder = 4
+            },
+            new()
+            {
+                Key = "home.hero.ctaSecondary",
+                Page = "Home",
+                Section = "Hero",
+                Label = "Secondary Button Text",
+                Value = "Arrange a consultation",
+                DisplayOrder = 5
+            },
+            new()
+            {
+                Key = "home.ethos.eyebrow",
+                Page = "Home",
+                Section = "Approach",
+                Label = "Approach Eyebrow",
+                Value = "Our Approach",
+                DisplayOrder = 6
+            },
+            new()
+            {
+                Key = "home.ethos.quote",
+                Page = "Home",
+                Section = "Approach",
+                Label = "Approach Quote",
+                Value = "The law rewards preparation and clarity. We bring both to every brief, and treat each commercial matter as if it were our own.",
+                DisplayOrder = 7
+            },
+            new()
+            {
+                Key = "home.ethos.body1",
+                Page = "Home",
+                Section = "Approach",
+                Label = "Approach Paragraph 1",
+                Value = "De Rose Attorneys Inc. exists to give companies a sharper commercial edge. We pair rigorous legal training with an MBA-informed understanding of business, so our advice accounts for the deal, the numbers, and the relationship — not just the statute book.",
+                DisplayOrder = 8
+            },
+            new()
+            {
+                Key = "home.ethos.body2",
+                Page = "Home",
+                Section = "Approach",
+                Label = "Approach Paragraph 2",
+                Value = "From a single supply agreement to urgent High Court litigation or structured debt recovery, you deal directly with your attorney rather than a rotating cast of juniors.",
+                DisplayOrder = 9
+            },
+            new()
+            {
+                Key = "home.practice.eyebrow",
+                Page = "Home",
+                Section = "Practice Areas",
+                Label = "Practice Areas Eyebrow",
+                Value = "Practice Areas",
+                DisplayOrder = 10
+            },
+            new()
+            {
+                Key = "home.practice.headline",
+                Page = "Home",
+                Section = "Practice Areas",
+                Label = "Practice Areas Headline",
+                Value = "Focused corporate, commercial and civil legal services.",
+                DisplayOrder = 11
+            },
+            new()
+            {
+                Key = "home.hero.focus",
+                Page = "Home",
+                Section = "Hero",
+                Label = "Hero Focus Fact",
+                Value = "Corporate, Contracts & Recovery",
+                DisplayOrder = 12
+            },
+            new()
+            {
+                Key = "home.firm.eyebrow",
+                Page = "Home",
+                Section = "Why Clients Retain Us",
+                Label = "Firm Section Eyebrow",
+                Value = "Why Clients Retain Us",
+                DisplayOrder = 13
+            },
+            new()
+            {
+                Key = "home.firm.headline",
+                Page = "Home",
+                Section = "Why Clients Retain Us",
+                Label = "Firm Section Headline",
+                Value = "A practice built around outcomes, not the billing clock.",
+                DisplayOrder = 14
+            },
+            new()
+            {
+                Key = "home.cta.eyebrow",
+                Page = "Home",
+                Section = "Call to Action",
+                Label = "CTA Eyebrow",
+                Value = "Speak With Us",
+                DisplayOrder = 15
+            },
+            new()
+            {
+                Key = "home.cta.headline",
+                Page = "Home",
+                Section = "Call to Action",
+                Label = "CTA Headline",
+                Value = "Tell us about your commercial matter.",
+                DisplayOrder = 16
+            },
+            new()
+            {
+                Key = "home.cta.body",
+                Page = "Home",
+                Section = "Call to Action",
+                Label = "CTA Body",
+                Value = "A brief, confidential conversation is the best place to start. We will give you a candid view of your position and how we can assist.",
+                DisplayOrder = 17
+            },
+            // Founder page
+            new()
+            {
+                Key = "founder.eyebrow",
+                Page = "Founder",
+                Section = "Hero",
+                Label = "Page Eyebrow",
+                Value = "Founder & Principal",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Key = "founder.headline",
+                Page = "Founder",
+                Section = "Hero",
+                Label = "Page Headline",
+                Value = "Meet the founder.",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Key = "founder.lead",
+                Page = "Founder",
+                Section = "Hero",
+                Label = "Page Lead",
+                Value = "Direct, commercially grounded legal counsel led by an admitted attorney of the High Court of South Africa.",
+                DisplayOrder = 3
+            },
+            new()
+            {
+                Key = "founder.name",
+                Page = "Founder",
+                Section = "Profile",
+                Label = "Founder Full Name",
+                Value = "Chad De Rose",
+                DisplayOrder = 4
+            },
+            new()
+            {
+                Key = "founder.role",
+                Page = "Founder",
+                Section = "Profile",
+                Label = "Role & Title",
+                Value = "Founder & Director · De Rose Attorneys Inc.",
+                DisplayOrder = 5
+            },
+            new()
+            {
+                Key = "founder.photoUrl",
+                Page = "Founder",
+                Section = "Profile",
+                Label = "Portrait Image URL (optional)",
+                Value = "",
+                DisplayOrder = 6
+            },
+            new()
+            {
+                Key = "founder.credentials",
+                Page = "Founder",
+                Section = "Profile",
+                Label = "Qualifications & Admissions (one per line)",
+                Value = "Admitted Attorney of the High Court of South Africa\nBA & LLB — University of the Witwatersrand\nMaster of Business Administration (MBA)\nCorporate, Commercial & Civil Litigation",
+                DisplayOrder = 7
+            },
+            new()
+            {
+                Key = "founder.bio1",
+                Page = "Founder",
+                Section = "Biography",
+                Label = "Bio Paragraph 1",
+                Value = "Chad De Rose founded De Rose Attorneys Inc. to offer businesses and individuals direct, senior-level legal representation without the friction and layered handoffs of traditional large firms.",
+                DisplayOrder = 8
+            },
+            new()
+            {
+                Key = "founder.bio2",
+                Page = "Founder",
+                Section = "Biography",
+                Label = "Bio Paragraph 2",
+                Value = "Combining rigorous legal training with an MBA-informed understanding of commercial strategy, Chad advises directors, founders, and private clients on corporate structuring, commercial contracts, dispute resolution, debt recovery, labour, property, insolvency, and civil litigation.",
+                DisplayOrder = 9
+            },
+            new()
+            {
+                Key = "founder.bio3",
+                Page = "Founder",
+                Section = "Biography",
+                Label = "Bio Paragraph 3",
+                Value = "Whether acting on a high-stakes commercial transaction or urgent High Court litigation, Chad works directly with clients across South Africa and abroad to deliver clear, practical, outcome-focused counsel.",
+                DisplayOrder = 10
+            },
+            new()
+            {
+                Key = "founder.philosophy",
+                Page = "Founder",
+                Section = "Biography",
+                Label = "Practice Philosophy Quote",
+                Value = "Effective legal counsel should protect your downside without slowing your business down. Clarity, preparation, and commercial judgment guide every instruction.",
+                DisplayOrder = 11
+            },
+            new()
+            {
+                Key = "founder.cta.eyebrow",
+                Page = "Founder",
+                Section = "Call to Action",
+                Label = "CTA Eyebrow",
+                Value = "Direct Instruction",
+                DisplayOrder = 12
+            },
+            new()
+            {
+                Key = "founder.cta.headline",
+                Page = "Founder",
+                Section = "Call to Action",
+                Label = "CTA Headline",
+                Value = "Speak directly with Chad De Rose.",
+                DisplayOrder = 13
+            },
+            new()
+            {
+                Key = "founder.cta.body",
+                Page = "Founder",
+                Section = "Call to Action",
+                Label = "CTA Body",
+                Value = "Have a commercial, corporate, or civil legal matter? Send an enquiry or call our office directly for a candid initial discussion.",
+                DisplayOrder = 14
+            },
+            // Practice Areas page
+            new()
+            {
+                Key = "practice.hero.eyebrow",
+                Page = "Practice Areas",
+                Section = "Hero",
+                Label = "Page Eyebrow",
+                Value = "Practice Areas",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Key = "practice.hero.headline",
+                Page = "Practice Areas",
+                Section = "Hero",
+                Label = "Page Headline",
+                Value = "Corporate, commercial & civil legal services.",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Key = "practice.hero.lead",
+                Page = "Practice Areas",
+                Section = "Hero",
+                Label = "Page Lead",
+                Value = "De Rose Attorneys Inc. advises throughout South Africa as well as on international matters. Whatever the brief, you deal directly with an attorney who understands both the law and your commercial objectives.",
+                DisplayOrder = 3
+            },
+            // Resources page
+            new()
+            {
+                Key = "resources.hero.eyebrow",
+                Page = "Resources",
+                Section = "Hero",
+                Label = "Page Eyebrow",
+                Value = "Resources & Insights",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Key = "resources.hero.headline",
+                Page = "Resources",
+                Section = "Hero",
+                Label = "Page Headline",
+                Value = "Commercial law insights for South African business.",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Key = "resources.hero.lead",
+                Page = "Resources",
+                Section = "Hero",
+                Label = "Page Lead",
+                Value = "Practical articles and commentary on corporate and commercial law, contract drafting, commercial litigation and debt recovery — written to help directors, founders and finance teams make better-informed decisions.",
+                DisplayOrder = 3
+            },
+            // Contact page
+            new()
+            {
+                Key = "contact.hero.eyebrow",
+                Page = "Contact",
+                Section = "Hero",
+                Label = "Page Eyebrow",
+                Value = "Connect",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Key = "contact.hero.headline",
+                Page = "Contact",
+                Section = "Hero",
+                Label = "Page Headline",
+                Value = "Contact Us",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Key = "contact.hero.lead",
+                Page = "Contact",
+                Section = "Hero",
+                Label = "Page Lead",
+                Value = "Whether you have a quick commercial question or an urgent High Court matter, we’re here to advise.",
+                DisplayOrder = 3
+            },
+            new()
+            {
+                Key = "contact.counsel.eyebrow",
+                Page = "Contact",
+                Section = "Direct Counsel",
+                Label = "Section Eyebrow",
+                Value = "Direct Counsel",
+                DisplayOrder = 4
+            },
+            new()
+            {
+                Key = "contact.counsel.headline",
+                Page = "Contact",
+                Section = "Direct Counsel",
+                Label = "Section Headline",
+                Value = "Let’s discuss your matter.",
+                DisplayOrder = 5
+            },
+            new()
+            {
+                Key = "contact.counsel.lead",
+                Page = "Contact",
+                Section = "Direct Counsel",
+                Label = "Section Intro",
+                Value = "De Rose Attorneys Inc. advises local and international clients on South African legal matters. Use the contact form to tell us how to reach you.",
+                DisplayOrder = 6
+            },
+            new()
+            {
+                Key = "contact.phone",
+                Page = "Contact",
+                Section = "Direct Line",
+                Label = "Direct Phone Number",
+                Value = "081 327 7331",
+                DisplayOrder = 7
+            },
+            new()
+            {
+                Key = "contact.hours",
+                Page = "Contact",
+                Section = "Office Hours",
+                Label = "Office Hours (one per line)",
+                Value = "Monday – Friday, 08:30 – 17:00\nEvenings & weekends by appointment",
+                DisplayOrder = 8
+            },
+            // Footer (note: "Managed by Groundwork Web Company" is intentionally hardcoded and non-editable)
+            new()
+            {
+                Key = "footer.brandMark",
+                Page = "Footer",
+                Section = "Brand",
+                Label = "Brand Name",
+                Value = "DE ROSE",
+                DisplayOrder = 1
+            },
+            new()
+            {
+                Key = "footer.brandSub",
+                Page = "Footer",
+                Section = "Brand",
+                Label = "Brand Subtitle",
+                Value = "Attorneys Inc.",
+                DisplayOrder = 2
+            },
+            new()
+            {
+                Key = "footer.description",
+                Page = "Footer",
+                Section = "Brand",
+                Label = "Footer Description",
+                Value = "Advising local and international clients on South African legal matters. Precise, commercially aware and responsive.",
+                DisplayOrder = 3
+            },
+            new()
+            {
+                Key = "footer.email",
+                Page = "Footer",
+                Section = "Office",
+                Label = "Office Email Address",
+                Value = "info@deroseattorneys.co.za",
+                DisplayOrder = 4
+            },
+            new()
+            {
+                Key = "footer.jurisdictionNote",
+                Page = "Footer",
+                Section = "Office",
+                Label = "Office Scope Note",
+                Value = "South Africa & International Matters",
+                DisplayOrder = 5
+            },
+            new()
+            {
+                Key = "contact.locations",
+                Page = "Footer",
+                Section = "Bottom Bar",
+                Label = "Footer Location Line",
+                Value = "Johannesburg, South Africa | Serving clients locally and abroad",
+                DisplayOrder = 6
+            },
+            new()
+            {
+                Key = "footer.copyright",
+                Page = "Footer",
+                Section = "Bottom Bar",
+                Label = "Copyright Notice (after year)",
+                Value = "De Rose Attorneys Inc. All rights reserved.",
+                DisplayOrder = 7
+            }
+        };
+
+        foreach (var item in items)
+        {
+            var existing = await db.SiteContents.FirstOrDefaultAsync(c => c.Key == item.Key);
+            if (existing is null)
+            {
+                db.SiteContents.Add(item);
+            }
+            else if (item.Key == "contact.locations" && existing.Page != "Footer")
+            {
+                existing.Page = "Footer";
+                existing.Section = item.Section;
+                existing.Label = item.Label;
+                existing.DisplayOrder = item.DisplayOrder;
+            }
         }
 
         await db.SaveChangesAsync();

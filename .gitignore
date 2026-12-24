@@ -1,6 +1,7 @@
 # .NET
 backend/bin/
 backend/obj/
+backend/publish_linux/
 backend/*.db
 backend/*.db-shm
 backend/*.db-wal

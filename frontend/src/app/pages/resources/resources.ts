@@ -3,6 +3,7 @@ import { DatePipe } from '@angular/common';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { ApiService, ArticleSummary } from '../../services/api.service';
+import { SeoService } from '../../services/seo.service';
 
 @Component({
   selector: 'app-resources',
@@ -10,13 +11,10 @@ import { ApiService, ArticleSummary } from '../../services/api.service';
   template: `
     <section class="page-header">
       <div class="container">
-        <span class="eyebrow">Resources &amp; Insights</span>
-        <h1>Commercial law insights for South African business.</h1>
+        <span class="eyebrow">{{ api.copy('resources.hero.eyebrow', 'Resources & Insights') }}</span>
+        <h1>{{ api.copy('resources.hero.headline', 'Commercial law insights for South African business.') }}</h1>
         <p class="lead">
-          Practical articles and commentary on corporate and commercial law,
-          contract drafting, commercial litigation and debt recovery &mdash; written
-          to help directors, founders and finance teams make better-informed
-          decisions.
+          {{ api.copy('resources.hero.lead', 'Practical articles and commentary on corporate and commercial law, contract drafting, commercial litigation and debt recovery — written to help directors, founders and finance teams make better-informed decisions.') }}
         </p>
       </div>
     </section>
@@ -67,7 +65,7 @@ import { ApiService, ArticleSummary } from '../../services/api.service';
             @for (article of remainingArticles(); track article.id) {
               <a [routerLink]="['/resources', article.slug]" class="article-card">
                 <div class="card-image">
-                  <img [src]="article.imageUrl" [alt]="article.title" />
+                  <img [src]="article.imageUrl" [alt]="article.title" loading="lazy" />
                 </div>
                 <div class="card-body">
                   <span class="cat">{{ article.category }}</span>
@@ -403,8 +401,9 @@ import { ApiService, ArticleSummary } from '../../services/api.service';
   `,
 })
 export class ResourcesComponent implements OnInit {
-  private readonly api = inject(ApiService);
+  readonly api = inject(ApiService);
   private readonly fb = inject(FormBuilder);
+  private readonly seo = inject(SeoService);
 
   readonly categories = [
     'All',
@@ -438,6 +437,12 @@ export class ResourcesComponent implements OnInit {
   readonly subscribeError = signal<string | null>(null);
 
   ngOnInit(): void {
+    this.seo.update({
+      title: 'Resources & Legal Insights | De Rose Attorneys Inc.',
+      description:
+        'Practical legal commentary from De Rose Attorneys Inc. on South African corporate, commercial, and civil law.',
+      path: '/resources',
+    });
     this.loadArticles('All');
   }
 

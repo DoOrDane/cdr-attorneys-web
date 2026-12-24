@@ -1,5 +1,6 @@
-import { Component, signal } from '@angular/core';
+import { Component, inject, signal } from '@angular/core';
 import { RouterLink, RouterLinkActive } from '@angular/router';
+import { ThemeService } from '../../services/theme.service';
 
 @Component({
   selector: 'app-header',
@@ -7,9 +8,12 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   template: `
     <header class="site-header">
       <div class="container header-inner">
-        <a routerLink="/" class="brand" aria-label="CDR Attorneys Inc. — Home">
-          <span class="brand-mark">CDR</span>
-          <span class="brand-sub">Attorneys Inc.</span>
+        <a routerLink="/" class="brand" aria-label="De Rose Attorneys Inc. — Home">
+          <img
+            [src]="themeService.theme() === 'dark' ? '/assets/images/derose-logo-dark.png' : '/assets/images/derose-logo-light.png'"
+            alt="De Rose Attorneys Inc."
+            class="brand-logo"
+          />
         </a>
 
         <button
@@ -23,7 +27,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
           <span></span>
         </button>
 
-        <nav class="main-nav" [class.open]="mobileOpen()">
+        <nav class="main-nav" aria-label="Primary navigation" [class.open]="mobileOpen()">
           <a
             routerLink="/"
             routerLinkActive="active"
@@ -38,10 +42,10 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
             >Practice Areas</a
           >
           <a
-            routerLink="/resources"
+            routerLink="/founder"
             routerLinkActive="active"
             (click)="mobileOpen.set(false)"
-            >Resources</a
+            >Founder</a
           >
           <a
             routerLink="/contact"
@@ -64,7 +68,7 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       position: sticky;
       top: 0;
       z-index: 50;
-      background-color: rgba(247, 245, 240, 0.94);
+      background-color: var(--bg-header);
       backdrop-filter: blur(12px);
       -webkit-backdrop-filter: blur(12px);
       border-bottom: 1px solid var(--border-hairline);
@@ -80,29 +84,16 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 
     .brand {
       display: inline-flex;
-      flex-direction: column;
-      align-items: flex-start;
-      line-height: 1;
+      align-items: center;
       flex-shrink: 0;
     }
 
-    .brand-mark {
-      font-family: var(--font-serif);
-      font-size: 28px;
-      font-weight: 600;
-      letter-spacing: 0.06em;
-      color: var(--text-primary);
-      line-height: 0.9;
-    }
-
-    .brand-sub {
-      font-size: 8.5px;
-      font-weight: 700;
-      letter-spacing: 0.32em;
-      text-transform: uppercase;
-      color: var(--accent-brass);
-      margin-top: 4px;
-      padding-left: 1px;
+    .brand-logo {
+      height: 48px;
+      width: auto;
+      object-fit: contain;
+      display: block;
+      border-radius: 2px;
     }
 
     .main-nav {
@@ -129,19 +120,20 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
 
     .nav-cta {
       padding: 10px 20px;
-      border: 1px solid var(--bg-ink);
-      color: var(--bg-ink);
+      border: 1px solid var(--text-primary);
+      color: var(--text-primary);
       font-size: 12px;
       font-weight: 600;
       letter-spacing: 0.1em;
       text-transform: uppercase;
       border-radius: var(--radius-sm);
-      transition: background-color 0.2s ease, color 0.2s ease;
+      transition: background-color 0.2s ease, color 0.2s ease, border-color 0.2s ease;
     }
 
     .nav-cta:hover {
-      background-color: var(--bg-ink);
-      color: var(--text-on-dark);
+      background-color: var(--btn-primary-bg);
+      border-color: var(--btn-primary-bg);
+      color: var(--btn-primary-text);
     }
 
     .menu-toggle {
@@ -162,6 +154,14 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
     }
 
     @media (max-width: 820px) {
+      .header-inner {
+        min-height: 64px;
+      }
+
+      .brand-logo {
+        height: 36px;
+      }
+
       .menu-toggle {
         display: flex;
       }
@@ -169,15 +169,26 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
       .main-nav {
         display: none;
         position: absolute;
-        top: 78px;
+        top: 64px;
         left: 0;
         right: 0;
-        background-color: var(--bg-paper);
+        background-color: var(--bg-surface);
         border-bottom: 1px solid var(--border-hairline);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.16);
         flex-direction: column;
-        align-items: flex-start;
-        padding: 20px 24px 28px;
-        gap: 16px;
+        align-items: stretch;
+        padding: 16px 20px 24px;
+        gap: 6px;
+      }
+
+      .main-nav a:not(.nav-cta) {
+        padding: 12px 4px;
+        font-size: 15px;
+      }
+
+      .nav-cta {
+        margin-top: 8px;
+        text-align: center;
       }
 
       .main-nav.open {
@@ -187,5 +198,6 @@ import { RouterLink, RouterLinkActive } from '@angular/router';
   `,
 })
 export class HeaderComponent {
+  readonly themeService = inject(ThemeService);
   readonly mobileOpen = signal(false);
 }
