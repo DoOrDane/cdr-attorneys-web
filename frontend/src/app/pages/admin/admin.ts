@@ -7,13 +7,14 @@ import {
   AdminGroupRecord,
   AdminRoleRecord,
   AdminUserRecord,
+  MediaFileItem,
   SiteContentItem,
 } from '../../services/admin-api.service';
 import { ApiService, ArticleDetail, PracticeArea } from '../../services/api.service';
 import { SeoService } from '../../services/seo.service';
 import { ThemeService } from '../../services/theme.service';
 
-type AdminTab = 'overview' | 'blog' | 'content' | 'users';
+type AdminTab = 'overview' | 'blog' | 'content' | 'media' | 'users';
 type UsersSubTab = 'users' | 'groups' | 'roles';
 type AuthView = 'login' | 'forgot' | 'reset';
 
@@ -50,6 +51,9 @@ export class AdminComponent implements OnInit {
   readonly articles = signal<ArticleDetail[]>([]);
   readonly siteContents = signal<SiteContentItem[]>([]);
   readonly practiceAreas = signal<PracticeArea[]>([]);
+  readonly mediaFiles = signal<MediaFileItem[]>([]);
+  readonly uploadingMedia = signal(false);
+  readonly copiedMediaUrl = signal<string | null>(null);
   readonly users = signal<AdminUserRecord[]>([]);
   readonly roles = signal<AdminRoleRecord[]>([]);
   readonly groups = signal<AdminGroupRecord[]>([]);
@@ -238,6 +242,7 @@ export class AdminComponent implements OnInit {
     this.articles.set([]);
     this.siteContents.set([]);
     this.practiceAreas.set([]);
+    this.mediaFiles.set([]);
     this.users.set([]);
     this.roles.set([]);
     this.groups.set([]);
@@ -269,6 +274,10 @@ export class AdminComponent implements OnInit {
       });
       this.adminApi.getPracticeAreas().subscribe({
         next: (list) => this.practiceAreas.set(list),
+        error: () => {},
+      });
+      this.adminApi.getMedia().subscribe({
+        next: (list) => this.mediaFiles.set(list),
         error: () => {},
       });
     }
@@ -418,6 +427,92 @@ export class AdminComponent implements OnInit {
       },
       error: (err) => this.notify('error', this.extractError(err, 'Failed to delete practice area.')),
     });
+  }
+
+  // ---- Media / Images Library ----
+  onMediaFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+    if (!allowedTypes.includes(file.type)) {
+      this.notify('error', 'Only JPG, PNG, WebP, and GIF images are allowed.');
+      input.value = '';
+      return;
+    }
+    if (file.size > 10 * 1024 * 1024) {
+      this.notify('error', 'Image must be 10 MB or smaller.');
+      input.value = '';
+      return;
+    }
+
+    this.uploadingMedia.set(true);
+    this.adminApi.uploadMedia(file).subscribe({
+      next: (uploaded) => {
+        this.uploadingMedia.set(false);
+        this.mediaFiles.update((list) => [uploaded, ...list]);
+        input.value = '';
+        this.notify('success', `Uploaded ${uploaded.fileName}. Click Copy Link to use it.`);
+      },
+      error: (err) => {
+        this.uploadingMedia.set(false);
+        input.value = '';
+        this.notify('error', this.extractError(err, 'Failed to upload image.'));
+      },
+    });
+  }
+
+  copyMediaLink(url: string): void {
+    const done = () => {
+      this.copiedMediaUrl.set(url);
+      this.notify('success', 'Image link copied to clipboard.');
+      setTimeout(() => {
+        if (this.copiedMediaUrl() === url) this.copiedMediaUrl.set(null);
+      }, 2500);
+    };
+
+    if (typeof navigator !== 'undefined' && navigator.clipboard?.writeText) {
+      navigator.clipboard.writeText(url).then(done).catch(() => {
+        this.fallbackCopyText(url);
+        done();
+      });
+    } else {
+      this.fallbackCopyText(url);
+      done();
+    }
+  }
+
+  private fallbackCopyText(text: string): void {
+    if (typeof document === 'undefined') return;
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try {
+      document.execCommand('copy');
+    } catch {
+      // ignore fallback errors
+    }
+    document.body.removeChild(ta);
+  }
+
+  deleteMediaFile(item: MediaFileItem): void {
+    if (!confirm(`Delete image "${item.fileName}"? Any page linking to it will stop showing it.`)) return;
+    this.adminApi.deleteMedia(item.fileName).subscribe({
+      next: () => {
+        this.mediaFiles.update((list) => list.filter((x) => x.fileName !== item.fileName));
+        this.notify('success', 'Image deleted.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to delete image.')),
+    });
+  }
+
+  formatFileSize(bytes: number): string {
+    if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    return `${Math.max(1, Math.round(bytes / 1024))} KB`;
   }
 
   // ---- Users CRUD ----

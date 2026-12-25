@@ -46,6 +46,13 @@ export interface SiteContentItem {
   updatedBy: string;
 }
 
+export interface MediaFileItem {
+  fileName: string;
+  url: string;
+  sizeBytes: number;
+  uploadedAt: string;
+}
+
 export interface AdminUserRecord {
   id: number;
   email: string;
@@ -296,5 +303,22 @@ export class AdminApiService {
 
   deleteGroup(id: number): Observable<void> {
     return this.http.delete<void>(`/api/admin/groups/${id}`, { headers: this.headers() });
+  }
+
+  // Media / Images library
+  getMedia(): Observable<MediaFileItem[]> {
+    return this.http.get<MediaFileItem[]>('/api/admin/media', { headers: this.headers() });
+  }
+
+  uploadMedia(file: File): Observable<MediaFileItem> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<MediaFileItem>('/api/admin/media', form, { headers: this.headers() });
+  }
+
+  deleteMedia(fileName: string): Observable<void> {
+    return this.http.delete<void>(`/api/admin/media/${encodeURIComponent(fileName)}`, {
+      headers: this.headers(),
+    });
   }
 }

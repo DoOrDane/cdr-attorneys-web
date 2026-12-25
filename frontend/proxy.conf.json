@@ -4,6 +4,11 @@
     "secure": false,
     "changeOrigin": true
   },
+  "/uploads": {
+    "target": "http://localhost:5050",
+    "secure": false,
+    "changeOrigin": true
+  },
   "/sitemap.xml": {
     "target": "http://localhost:5050",
     "secure": false,

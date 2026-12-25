@@ -2,6 +2,7 @@
 backend/bin/
 backend/obj/
 backend/publish_linux/
+backend/data/
 backend/*.db
 backend/*.db-shm
 backend/*.db-wal

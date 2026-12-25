@@ -163,6 +163,15 @@
           >
             Website Copy
           </button>
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'media'"
+            [attr.aria-current]="activeTab() === 'media' ? 'page' : null"
+            (click)="selectTab('media')"
+          >
+            Images &amp; Media
+          </button>
         }
 
         @if (can('users:read')) {
@@ -414,21 +423,30 @@
                         <label [for]="'copy-' + item.id"><strong>{{ item.label }}</strong></label>
                         <span class="adm-muted">{{ item.section }} &middot; <code>{{ item.key }}</code></span>
                       </dt>
-                      <dd class="adm-show-value">
-                        <textarea
-                          [id]="'copy-' + item.id"
-                          rows="2"
-                          [ngModel]="contentDrafts()[item.id] ?? item.value"
-                          (ngModelChange)="updateDraft(item.id, $event)"
-                          [disabled]="!can('content:update')"
-                        ></textarea>
-                        @if (can('content:update')) {
-                          <div class="adm-copy-actions">
-                            <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="saveSiteContent(item)">
-                              Save
-                            </button>
-                          </div>
+                      <dd class="adm-show-value adm-show-value-col">
+                        @if (item.key === 'founder.photoUrl' && (contentDrafts()[item.id] ?? item.value).trim()) {
+                          <img
+                            [src]="(contentDrafts()[item.id] ?? item.value).trim()"
+                            alt="Founder portrait preview"
+                            class="adm-inline-preview"
+                          />
                         }
+                        <div class="adm-show-input-row">
+                          <textarea
+                            [id]="'copy-' + item.id"
+                            rows="2"
+                            [ngModel]="contentDrafts()[item.id] ?? item.value"
+                            (ngModelChange)="updateDraft(item.id, $event)"
+                            [disabled]="!can('content:update')"
+                          ></textarea>
+                          @if (can('content:update')) {
+                            <div class="adm-copy-actions">
+                              <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="saveSiteContent(item)">
+                                Save
+                              </button>
+                            </div>
+                          }
+                        </div>
                       </dd>
                     </div>
                   }
@@ -506,6 +524,95 @@
                 </div>
               }
             </div>
+          </section>
+        }
+
+        <!-- MEDIA / IMAGES TAB -->
+        @if (activeTab() === 'media' && can('content:read')) {
+          <section class="adm-section">
+            <div class="adm-section-head">
+              <div>
+                <span class="adm-eyebrow">Uploads &amp; Links</span>
+                <h2>Images &amp; Media</h2>
+                <p class="adm-muted">
+                  Upload images (JPG, PNG, WebP, GIF up to 10 MB) and copy the link to paste into the Founder profile photo, Practice Areas, or Blog articles.
+                </p>
+              </div>
+              <div class="adm-head-actions">
+                @if (!can('content:update') && !can('content:delete')) {
+                  <span class="adm-badge">Read-Only Access</span>
+                }
+              </div>
+            </div>
+
+            @if (can('content:update')) {
+              <div class="adm-card adm-upload-card">
+                <label for="mediaFileInput" class="adm-upload-label">
+                  <strong>Upload a new image</strong>
+                  <span class="adm-muted">Choose a JPG, PNG, WebP, or GIF file (max 10 MB)</span>
+                </label>
+                <div class="adm-upload-controls">
+                  <input
+                    id="mediaFileInput"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,image/gif"
+                    (change)="onMediaFileSelected($event)"
+                    [disabled]="uploadingMedia()"
+                  />
+                  @if (uploadingMedia()) {
+                    <span class="adm-badge adm-badge-brass">Uploading&hellip;</span>
+                  }
+                </div>
+              </div>
+            }
+
+            @if (mediaFiles().length === 0) {
+              <div class="adm-card">
+                <p class="adm-muted">No images uploaded yet. Upload your first image above to get a copyable link.</p>
+              </div>
+            } @else {
+              <div class="adm-media-grid">
+                @for (item of mediaFiles(); track item.fileName) {
+                  <article class="adm-card adm-media-card">
+                    <div class="adm-media-thumb-wrap">
+                      <img [src]="item.url" [alt]="item.fileName" class="adm-media-thumb" loading="lazy" />
+                    </div>
+                    <div class="adm-media-meta">
+                      <strong class="adm-media-name">{{ item.fileName }}</strong>
+                      <span class="adm-muted">
+                        {{ formatFileSize(item.sizeBytes) }} &middot; {{ item.uploadedAt | date: 'mediumDate' }}
+                      </span>
+                    </div>
+                    <input
+                      type="text"
+                      readonly
+                      [value]="item.url"
+                      class="adm-media-url"
+                      [attr.aria-label]="'Image link for ' + item.fileName"
+                      (click)="$any($event.target).select()"
+                    />
+                    <div class="adm-media-actions">
+                      <button
+                        type="button"
+                        class="adm-btn adm-btn-sm adm-btn-primary"
+                        (click)="copyMediaLink(item.url)"
+                      >
+                        {{ copiedMediaUrl() === item.url ? 'Copied!' : 'Copy Link' }}
+                      </button>
+                      @if (can('content:delete')) {
+                        <button
+                          type="button"
+                          class="adm-btn adm-btn-sm adm-btn-danger"
+                          (click)="deleteMediaFile(item)"
+                        >
+                          Delete
+                        </button>
+                      }
+                    </div>
+                  </article>
+                }
+              </div>
+            }
           </section>
         }
 
