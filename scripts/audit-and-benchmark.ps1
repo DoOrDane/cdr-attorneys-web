@@ -85,12 +85,16 @@ $metrics = @(
 $paths = @("/", "/practice-areas", "/founder", "/portal", "/api/health", "/api/practice-areas")
 foreach ($p in $paths) {
   $url = "$BaseUrl$p"
-  # Warm request + timed request
+  # Warm request + 3 timed requests (median resists single-request WAN jitter)
   $null = curl.exe -s -o NUL $url
-  $t = curl.exe -s -o NUL -w "%{time_starttransfer}" $url
-  $ms = [Math]::Round(([double]$t) * 1000, 1)
+  $samples = @()
+  for ($i = 0; $i -lt 3; $i++) {
+    $t = curl.exe -s -o NUL -w "%{time_starttransfer}" $url
+    $samples += [Math]::Round(([double]$t) * 1000, 1)
+  }
+  $ms = ($samples | Sort-Object)[1]
   $slug = if ($p -eq "/") { "home" } else { ($p.Trim("/") -replace "[^a-zA-Z0-9]+", "_") }
-  Write-Host "  $p -> ${ms} ms TTFB"
+  Write-Host "  $p -> ${ms} ms TTFB (samples: $($samples -join ', '))"
   $metrics += @{ category = "latency"; metricName = "ttfb_${slug}_ms"; value = $ms; unit = "ms" }
 }
 

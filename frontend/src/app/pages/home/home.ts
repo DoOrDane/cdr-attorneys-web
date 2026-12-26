@@ -1,12 +1,11 @@
 import { Component, OnInit, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
 import { RouterLink } from '@angular/router';
 import { ApiService, ArticleSummary, PracticeArea } from '../../services/api.service';
 import { SeoService } from '../../services/seo.service';
 
 @Component({
   selector: 'app-home',
-  imports: [RouterLink, DatePipe],
+  imports: [RouterLink],
   template: `
     <section class="hero">
       <div class="container hero-grid">
