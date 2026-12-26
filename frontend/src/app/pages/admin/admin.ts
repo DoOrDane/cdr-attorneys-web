@@ -13,6 +13,7 @@ import {
   BenchmarkRunItem,
   MediaFileItem,
   PortalAuditLogItem,
+  PortalShareLinkItem,
   SiteContentItem,
 } from '../../services/admin-api.service';
 import { ApiService, ArticleDetail, PracticeArea } from '../../services/api.service';
@@ -65,7 +66,13 @@ export class AdminComponent implements OnInit {
   readonly portalMatters = signal<AdminPortalMatterSummary[]>([]);
   readonly selectedPortalMatter = signal<AdminPortalMatterDetail | null>(null);
   readonly portalAuditLogs = signal<PortalAuditLogItem[]>([]);
+  readonly portalShareLinks = signal<PortalShareLinkItem[]>([]);
   readonly benchmarkRuns = signal<BenchmarkRunItem[]>([]);
+  readonly shareTargetDocId = signal<number | null>(null);
+  readonly createdShareLink = signal<{ shareUrl: string; recipientLabel: string; expiresAtUtc: string } | null>(null);
+  shareForm = { recipientLabel: '', password: '', expiresInHours: 72, maxDownloads: 5 };
+  newDocFolder = 'General';
+  readonly vaultFolders = ['General', 'FICA', 'Contracts & Drafts', 'Court Pleadings', 'Discovery', 'Signed Instruments', 'Correspondence'];
   readonly issuedCredentials = signal<{ fullName: string; email: string; temporaryPassword: string; portalUrl: string } | null>(null);
   readonly showNewClientForm = signal(false);
   readonly showNewMatterForm = signal(false);
@@ -77,7 +84,7 @@ export class AdminComponent implements OnInit {
   newMilestone = { title: '', description: '', isCompleted: false, isClientVisible: true };
   newDocCategory = 'Legal Document';
   newDocVisible = true;
-  newSig = { title: '', signingUrl: '' };
+  newSig: { title: string; sourceDocumentId: number | null } = { title: '', sourceDocumentId: null };
   newAttorneyMsg = '';
   newLedger = { entryType: 'RetainerDeposit', description: '', amountZar: 0, reference: '' };
 
@@ -643,8 +650,14 @@ export class AdminComponent implements OnInit {
           summary: m.summary,
           nextMilestoneTitle: m.nextMilestoneTitle,
         };
+        const firstPdf = m.documents.find((d) => d.originalFileName.toLowerCase().endsWith('.pdf'));
+        this.newSig.sourceDocumentId = firstPdf ? firstPdf.id : null;
       },
       error: (err) => this.notify('error', this.extractError(err, 'Could not load matter.')),
+    });
+    this.adminApi.getPortalShareLinks(id).subscribe({
+      next: (links) => this.portalShareLinks.set(links),
+      error: () => {},
     });
   }
 
@@ -718,17 +731,55 @@ export class AdminComponent implements OnInit {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!m || !file) return;
-    this.adminApi.uploadPortalDocument(m.id, file, this.newDocCategory, this.newDocVisible).subscribe({
+    this.adminApi.uploadPortalDocument(m.id, file, this.newDocCategory, this.newDocFolder, this.newDocVisible).subscribe({
       next: () => {
         input.value = '';
         this.selectPortalMatter(m.id);
-        this.notify('success', 'Document encrypted (AES-256-GCM) and uploaded.');
+        this.notify('success', 'Document scanned, encrypted (AES-256-GCM), and uploaded.');
       },
       error: (err) => {
         input.value = '';
         this.notify('error', this.extractError(err, 'Failed to upload document.'));
       },
     });
+  }
+
+  openShareForm(docId: number): void {
+    this.shareTargetDocId.set(this.shareTargetDocId() === docId ? null : docId);
+    this.shareForm = { recipientLabel: '', password: '', expiresInHours: 72, maxDownloads: 5 };
+  }
+
+  submitShareLink(docId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.shareForm.password || this.shareForm.password.length < 8) {
+      this.notify('error', 'Enter a share password of at least 8 characters.');
+      return;
+    }
+    this.adminApi.createPortalShareLink(docId, this.shareForm).subscribe({
+      next: (res) => {
+        this.createdShareLink.set({ shareUrl: res.shareUrl, recipientLabel: this.shareForm.recipientLabel || 'External Recipient', expiresAtUtc: res.expiresAtUtc });
+        this.shareTargetDocId.set(null);
+        this.selectPortalMatter(m.id);
+        this.copyMediaLink(res.shareUrl);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to create share link.')),
+    });
+  }
+
+  revokeShareLink(linkId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.revokePortalShareLink(linkId).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'External share link revoked.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to revoke link.')),
+    });
+  }
+
+  pdfDocuments(m: AdminPortalMatterDetail) {
+    return m.documents.filter((d) => d.originalFileName.toLowerCase().endsWith('.pdf'));
   }
 
   toggleDocVis(docId: number, isClientVisible: boolean): void {
@@ -774,11 +825,15 @@ export class AdminComponent implements OnInit {
   submitNewSignature(): void {
     const m = this.selectedPortalMatter();
     if (!m || !this.newSig.title.trim()) return;
-    this.adminApi.addPortalSignature(m.id, this.newSig.title, this.newSig.signingUrl).subscribe({
+    if (!this.newSig.sourceDocumentId) {
+      this.notify('error', 'Upload and select a PDF document from the vault to send for e-signature.');
+      return;
+    }
+    this.adminApi.addPortalSignature(m.id, this.newSig.title, this.newSig.sourceDocumentId).subscribe({
       next: () => {
-        this.newSig = { title: '', signingUrl: '' };
+        this.newSig = { title: '', sourceDocumentId: this.newSig.sourceDocumentId };
         this.selectPortalMatter(m.id);
-        this.notify('success', 'E-signature request added.');
+        this.notify('success', 'Native e-signature request sent to client portal.');
       },
       error: (err) => this.notify('error', this.extractError(err, 'Failed to create signature request.')),
     });

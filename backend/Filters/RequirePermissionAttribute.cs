@@ -32,7 +32,7 @@ public sealed class RequirePermissionAttribute(string? permission = null) : Attr
         }
 
         var db = http.RequestServices.GetRequiredService<AppDbContext>();
-        var userContext = await AuthService.LoadUserContextAsync(db, payload.UserId);
+        var userContext = await AuthService.LoadUserContextAsync(db, payload.UserId, payload.Tv);
         if (userContext is null)
         {
             context.Result = new UnauthorizedObjectResult(new { message = "Account is inactive or not found." });

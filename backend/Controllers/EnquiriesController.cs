@@ -3,6 +3,7 @@ using CdrAttorneys.Api.Data;
 using CdrAttorneys.Api.Models;
 using CdrAttorneys.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace CdrAttorneys.Api.Controllers;
 
@@ -22,6 +23,7 @@ public class EnquiriesController(
     EmailService emailService) : ControllerBase
 {
     [HttpPost]
+    [EnableRateLimiting("public-form")]
     public async Task<IActionResult> Create([FromBody] CreateEnquiryRequest request)
     {
         if (!ModelState.IsValid)

@@ -2,6 +2,7 @@ using System.ComponentModel.DataAnnotations;
 using CdrAttorneys.Api.Data;
 using CdrAttorneys.Api.Models;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CdrAttorneys.Api.Controllers;
@@ -15,6 +16,7 @@ public record CreateSubscriptionRequest(
 public class SubscriptionsController(AppDbContext db) : ControllerBase
 {
     [HttpPost]
+    [EnableRateLimiting("public-form")]
     public async Task<IActionResult> Subscribe([FromBody] CreateSubscriptionRequest request)
     {
         if (!ModelState.IsValid)

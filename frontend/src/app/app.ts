@@ -55,7 +55,7 @@ export class App implements OnInit {
   }
 
   private isHiddenPath(url: string): boolean {
-    return url.startsWith('/admin') || url.startsWith('/portal');
+    return url.startsWith('/admin') || url.startsWith('/portal') || url.startsWith('/shared/');
   }
 
   ngOnInit(): void {

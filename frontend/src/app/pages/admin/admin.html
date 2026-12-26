@@ -644,12 +644,10 @@
               <div>
                 <span class="adm-eyebrow">Attorney Workbench</span>
                 <h2>Client Portal &amp; Encrypted Matters</h2>
-                <p class="adm-muted">Issue client credentials, manage matters, verify FICA, upload AES-256-GCM encrypted documents, request DocuSeal signatures, and inspect audit logs.</p>
+                <p class="adm-muted">Issue client credentials, manage matters, verify FICA, upload malware-scanned AES-256-GCM documents, share expiring links, request native ECTA e-signatures, and inspect audit logs — all in one unified platform.</p>
               </div>
               <div class="adm-head-actions">
                 <a routerLink="/portal" target="_blank" class="adm-btn adm-btn-sm adm-btn-outline">Open Client View &#8599;</a>
-                <a href="https://staging-sign.deroseattorneys.co.za" target="_blank" rel="noopener noreferrer" class="adm-btn adm-btn-sm adm-btn-outline">DocuSeal &#8599;</a>
-                <a href="https://staging-vault.deroseattorneys.co.za" target="_blank" rel="noopener noreferrer" class="adm-btn adm-btn-sm adm-btn-outline">Nextcloud &#8599;</a>
               </div>
             </div>
 
@@ -703,7 +701,6 @@
                         <option value="Corporate">Corporate</option>
                       </select>
                     </label>
-                    <label class="adm-field"><span>Nextcloud Vault Link (optional)</span><input type="text" [(ngModel)]="newClient.nextcloudFolderUrl" name="ncVault" placeholder="https://staging-vault.deroseattorneys.co.za/..." /></label>
                   </div>
                   <div class="adm-form-actions">
                     <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewClient()">Create Client &amp; Generate Password</button>
@@ -820,8 +817,21 @@
                     </div>
 
                     <div class="adm-card">
-                      <h4>Encrypted Vault Documents (AES-256-GCM)</h4>
+                      <h4>Encrypted Vault Documents (AES-256-GCM + ClamAV)</h4>
+                      @if (createdShareLink(); as sl) {
+                        <div class="adm-cred-banner" style="padding: 12px; margin-bottom: 12px; border: 1px solid var(--adm-accent); border-radius: 4px;">
+                          <div>
+                            <strong>External Share Link Created ({{ sl.recipientLabel }}):</strong>
+                            <div><code>{{ sl.shareUrl }}</code></div>
+                            <span class="adm-muted">Expires {{ sl.expiresAtUtc | date: 'medium' }} (copied to clipboard)</span>
+                          </div>
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="createdShareLink.set(null)">Dismiss</button>
+                        </div>
+                      }
                       <div class="adm-upload-controls" style="margin-bottom: 12px;">
+                        <select [(ngModel)]="newDocFolder" name="ndFolder" class="adm-sm-input">
+                          @for (f of vaultFolders; track f) { <option [value]="f">{{ f }}</option> }
+                        </select>
                         <input type="text" [(ngModel)]="newDocCategory" name="ndCat" placeholder="Category (e.g. Contract)" class="adm-sm-input" />
                         <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="newDocVisible" name="ndVis" /> Client-visible</label>
                         <input type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.txt" (change)="onPortalDocSelected($event)" />
@@ -830,15 +840,39 @@
                         <div class="adm-portal-row">
                           <div>
                             <strong>{{ d.originalFileName }}</strong>
-                            <div class="adm-muted">{{ d.category }} &middot; {{ formatFileSize(d.sizeBytes) }} &middot; {{ d.isClientVisible ? 'Client-visible' : 'Internal Only' }}</div>
+                            <div class="adm-muted">{{ d.folder || 'General' }} &middot; {{ d.category }} &middot; {{ formatFileSize(d.sizeBytes) }} &middot; {{ d.isClientVisible ? 'Client-visible' : 'Internal Only' }}</div>
                           </div>
                           <div class="adm-head-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="openShareForm(d.id)">Share Externally</button>
                             <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="toggleDocVis(d.id, !d.isClientVisible)">{{ d.isClientVisible ? 'Hide' : 'Share' }}</button>
                             <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="downloadPortalDoc(d.id, d.originalFileName)">Download</button>
                             <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deletePortalDoc(d.id)">Delete</button>
                           </div>
                         </div>
+                        @if (shareTargetDocId() === d.id) {
+                          <div class="adm-form-grid" style="padding: 10px 0;">
+                            <input type="text" [(ngModel)]="shareForm.recipientLabel" name="sfRec" placeholder="Recipient (e.g. Advocate Smith)" class="adm-sm-input" />
+                            <input type="text" [(ngModel)]="shareForm.password" name="sfPw" placeholder="Access password (8+ chars)" class="adm-sm-input" />
+                            <input type="number" [(ngModel)]="shareForm.expiresInHours" name="sfHrs" placeholder="Hours (72)" class="adm-sm-input" />
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitShareLink(d.id)">Create &amp; Copy Link</button>
+                          </div>
+                        }
                       } @empty { <p class="adm-muted">No encrypted documents uploaded yet.</p> }
+
+                      @if (portalShareLinks().length > 0) {
+                        <h4 style="margin-top: 16px;">Active &amp; Past External Share Links</h4>
+                        @for (sl of portalShareLinks(); track sl.id) {
+                          <div class="adm-portal-row">
+                            <div>
+                              <strong>{{ sl.fileName }} &rarr; {{ sl.recipientLabel }}</strong>
+                              <div class="adm-muted">{{ sl.downloadCount }}/{{ sl.maxDownloads }} downloads &middot; {{ sl.isRevoked ? 'Revoked' : 'Expires ' + (sl.expiresAtUtc | date: 'short') }}</div>
+                            </div>
+                            @if (!sl.isRevoked) {
+                              <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="revokeShareLink(sl.id)">Revoke</button>
+                            }
+                          </div>
+                        }
+                      }
                     </div>
 
                     <div class="adm-card">
@@ -858,17 +892,34 @@
                     </div>
 
                     <div class="adm-card">
-                      <h4>E-Signature Requests (DocuSeal)</h4>
+                      <h4>E-Signature Requests (Native Groundwork E-Sign &middot; ECTA)</h4>
                       <div class="adm-form-grid">
                         <input type="text" [(ngModel)]="newSig.title" name="sgTitle" placeholder="e.g. Retainer Mandate Agreement" class="adm-sm-input" />
-                        <input type="text" [(ngModel)]="newSig.signingUrl" name="sgUrl" placeholder="DocuSeal signing link (optional)" class="adm-sm-input" />
-                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewSignature()">+ Request Signature</button>
+                        <select [(ngModel)]="newSig.sourceDocumentId" name="sgDoc" class="adm-sm-input">
+                          <option [ngValue]="null">Select a PDF from Vault…</option>
+                          @for (pdf of pdfDocuments(pm); track pdf.id) {
+                            <option [ngValue]="pdf.id">{{ pdf.originalFileName }}</option>
+                          }
+                        </select>
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewSignature()">+ Send for Signature</button>
                       </div>
                       @for (s of pm.signatures; track s.id) {
                         <div class="adm-portal-row">
-                          <div><strong>{{ s.title }}</strong><div class="adm-muted">{{ s.status }} &middot; {{ s.signingUrl }}</div></div>
+                          <div>
+                            <strong>{{ s.title }}</strong>
+                            <div class="adm-muted">
+                              {{ s.status }}
+                              @if (s.verificationCode) { &middot; <code>{{ s.verificationCode }}</code> }
+                              @if (s.signedAt) { &middot; Signed {{ s.signedAt | date: 'mediumDate' }} }
+                            </div>
+                          </div>
                           <div class="adm-head-actions">
-                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="setSignatureStatus(s.id, 'Signed')">Mark Signed</button>
+                            @if (s.signedDocumentId) {
+                              <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="downloadPortalDoc(s.signedDocumentId, s.title + '-SIGNED.pdf')">Download Signed PDF</button>
+                            }
+                            @if (s.status !== 'Signed') {
+                              <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="setSignatureStatus(s.id, 'Signed')">Mark Signed</button>
+                            }
                           </div>
                         </div>
                       }

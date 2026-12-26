@@ -4,6 +4,7 @@ using CdrAttorneys.Api.Filters;
 using CdrAttorneys.Api.Models;
 using CdrAttorneys.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CdrAttorneys.Api.Controllers;
@@ -13,6 +14,7 @@ namespace CdrAttorneys.Api.Controllers;
 public class AdminAuthController(
     AppDbContext db,
     AuthService authService,
+    AuthLockoutService lockoutService,
     EmailService emailService,
     IWebHostEnvironment env,
     ILogger<AdminAuthController> logger) : ControllerBase
@@ -24,18 +26,43 @@ public class AdminAuthController(
     public record ResetPasswordRequest(string Email, string Token, string NewPassword);
 
     [HttpPost("login")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
             return BadRequest(new { message = "Email and password are required." });
 
         var email = request.Email.Trim().ToLowerInvariant();
-        var user = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email);
-        if (user is null || !authService.VerifyPassword(user, request.Password))
+        var lockKey = $"admin:{email}";
+        if (lockoutService.IsLockedOut(lockKey))
             return Unauthorized(new { message = "Invalid email or password." });
 
+        var user = await db.Users.FirstOrDefaultAsync(u => u.Email.ToLower() == email);
+        if (user is null || !authService.VerifyPassword(user, request.Password))
+        {
+            var triggered = lockoutService.RecordFailure(lockKey);
+            if (triggered)
+            {
+                db.PortalAuditLogs.Add(new PortalAuditLog
+                {
+                    TimestampUtc = DateTime.UtcNow,
+                    ActorType = "Admin",
+                    ActorEmail = email,
+                    Action = "BRUTE_FORCE_LOCKOUT",
+                    EntityType = "User",
+                    EntityId = user?.Id.ToString() ?? "0",
+                    Details = "Admin account locked for 15m after repeated failed logins",
+                    IpAddress = Request.Headers["CF-Connecting-IP"].FirstOrDefault() ?? HttpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty
+                });
+                await db.SaveChangesAsync();
+            }
+            return Unauthorized(new { message = "Invalid email or password." });
+        }
+
         if (!user.IsActive)
-            return Unauthorized(new { message = "This account has been deactivated." });
+            return Unauthorized(new { message = "Invalid email or password." });
+
+        lockoutService.RecordSuccess(lockKey);
 
         var context = await AuthService.LoadUserContextAsync(db, user.Id);
         if (context is null)
@@ -59,6 +86,7 @@ public class AdminAuthController(
     }
 
     [HttpPost("forgot-password")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ForgotPassword([FromBody] ForgotPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email))
@@ -93,9 +121,14 @@ public class AdminAuthController(
         db.PasswordResetTokens.Add(reset);
         await db.SaveChangesAsync();
 
-        logger.LogInformation(
-            "PASSWORD RESET REQUESTED for {Email} (Super-user recovery: {SuperEmail}). Reset Token: {Token} (expires in 15 minutes)",
-            user.Email, SuperUserRecoveryEmail, rawToken);
+        if (env.IsDevelopment())
+        {
+            logger.LogInformation("DEV PASSWORD RESET TOKEN for {Email}: {Token}", user.Email, rawToken);
+        }
+        else
+        {
+            logger.LogInformation("PASSWORD RESET REQUESTED for {Email} (Super-user recovery: {SuperEmail}).", user.Email, SuperUserRecoveryEmail);
+        }
 
         var resetBody = $"""
             De Rose Attorneys Inc. — Admin Password Reset
@@ -123,6 +156,7 @@ public class AdminAuthController(
     }
 
     [HttpPost("reset-password")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ResetPassword([FromBody] ResetPasswordRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email) ||
@@ -150,6 +184,7 @@ public class AdminAuthController(
             return BadRequest(new { message = "Reset token is invalid or has expired." });
 
         user.PasswordHash = authService.HashPassword(user, request.NewPassword);
+        user.TokenVersion++;
         resetToken.Used = true;
         await db.SaveChangesAsync();
 

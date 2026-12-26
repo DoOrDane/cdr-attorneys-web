@@ -24,6 +24,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<MatterMilestone> MatterMilestones => Set<MatterMilestone>();
     public DbSet<MatterFicaItem> MatterFicaItems => Set<MatterFicaItem>();
     public DbSet<EncryptedDocument> EncryptedDocuments => Set<EncryptedDocument>();
+    public DbSet<VaultShareLink> VaultShareLinks => Set<VaultShareLink>();
     public DbSet<SignatureRequest> SignatureRequests => Set<SignatureRequest>();
     public DbSet<MatterMessage> MatterMessages => Set<MatterMessage>();
     public DbSet<MatterLedgerEntry> MatterLedgerEntries => Set<MatterLedgerEntry>();
@@ -156,6 +157,12 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<EncryptedDocument>(entity =>
         {
             entity.HasOne(x => x.Matter).WithMany(m => m.Documents).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<VaultShareLink>(entity =>
+        {
+            entity.HasIndex(e => e.Token).IsUnique();
+            entity.HasOne(x => x.Document).WithMany().HasForeignKey(x => x.DocumentId).OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<SignatureRequest>(entity =>

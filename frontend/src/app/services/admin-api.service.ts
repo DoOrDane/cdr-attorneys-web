@@ -106,8 +106,8 @@ export interface AdminPortalMatterDetail {
   updatedAt: string;
   milestones: { id: number; title: string; description: string; eventDate: string; isCompleted: boolean; isClientVisible: boolean; createdByEmail: string }[];
   ficaItems: { id: number; requirementName: string; status: string; notes: string; linkedDocumentId: number | null; updatedAt: string }[];
-  documents: { id: number; originalFileName: string; contentType: string; sizeBytes: number; sha256Hash: string; category: string; isClientVisible: boolean; uploadedByRole: string; uploadedByName: string; uploadedAt: string }[];
-  signatures: { id: number; title: string; status: string; signingUrl: string; externalProvider: string; requestedByEmail: string; requestedAt: string; signedAt: string | null }[];
+  documents: { id: number; originalFileName: string; contentType: string; sizeBytes: number; sha256Hash: string; category: string; folder: string; isClientVisible: boolean; uploadedByRole: string; uploadedByName: string; uploadedAt: string }[];
+  signatures: { id: number; title: string; status: string; signingUrl: string; externalProvider: string; sourceDocumentId: number | null; signedDocumentId: number | null; verificationCode: string; requestedByEmail: string; requestedAt: string; signedAt: string | null }[];
   messages: { id: number; senderRole: string; senderName: string; body: string; createdAt: string }[];
   ledgerEntries: { id: number; entryType: string; description: string; amountZar: number; entryDate: string; reference: string }[];
   billingSummary: { retainerDepositedZar: number; billedToDateZar: number; trustBalanceZar: number };
@@ -123,6 +123,20 @@ export interface PortalAuditLogItem {
   entityId: string;
   details: string;
   ipAddress: string;
+}
+
+export interface PortalShareLinkItem {
+  id: number;
+  documentId: number;
+  fileName: string;
+  token: string;
+  shareUrl: string;
+  recipientLabel: string;
+  expiresAtUtc: string;
+  maxDownloads: number;
+  downloadCount: number;
+  isRevoked: boolean;
+  createdAtUtc: string;
 }
 
 export interface BenchmarkMetricItem {
@@ -489,10 +503,11 @@ export class AdminApiService {
     return this.http.put(`/api/admin/portal/fica/${ficaId}`, { status, notes }, { headers: this.headers() });
   }
 
-  uploadPortalDocument(matterId: number, file: File, category: string, isClientVisible: boolean): Observable<unknown> {
+  uploadPortalDocument(matterId: number, file: File, category: string, folder: string, isClientVisible: boolean): Observable<unknown> {
     const form = new FormData();
     form.append('file', file);
     form.append('category', category);
+    form.append('folder', folder);
     form.append('isClientVisible', String(isClientVisible));
     return this.http.post(`/api/admin/portal/matters/${matterId}/documents`, form, { headers: this.headers() });
   }
@@ -509,8 +524,24 @@ export class AdminApiService {
     return this.http.delete<void>(`/api/admin/portal/documents/${docId}`, { headers: this.headers() });
   }
 
-  addPortalSignature(matterId: number, title: string, signingUrl: string): Observable<unknown> {
-    return this.http.post(`/api/admin/portal/matters/${matterId}/signatures`, { title, signingUrl, externalProvider: 'DocuSeal' }, { headers: this.headers() });
+  getPortalShareLinks(matterId: number): Observable<PortalShareLinkItem[]> {
+    return this.http.get<PortalShareLinkItem[]>(`/api/admin/portal/matters/${matterId}/share-links`, { headers: this.headers() });
+  }
+
+  createPortalShareLink(docId: number, payload: { recipientLabel: string; password: string; expiresInHours: number; maxDownloads: number }): Observable<{ id: number; shareUrl: string; expiresAtUtc: string; maxDownloads: number }> {
+    return this.http.post<{ id: number; shareUrl: string; expiresAtUtc: string; maxDownloads: number }>(
+      `/api/admin/portal/documents/${docId}/share-links`,
+      payload,
+      { headers: this.headers() }
+    );
+  }
+
+  revokePortalShareLink(linkId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/share-links/${linkId}`, { headers: this.headers() });
+  }
+
+  addPortalSignature(matterId: number, title: string, sourceDocumentId: number | null): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/signatures`, { title, sourceDocumentId }, { headers: this.headers() });
   }
 
   updatePortalSignature(sigId: number, status: string): Observable<unknown> {

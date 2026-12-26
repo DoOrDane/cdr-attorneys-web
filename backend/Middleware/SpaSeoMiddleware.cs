@@ -127,6 +127,14 @@ public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment 
                 robots = "noindex, nofollow";
             }
         }
+        else if (normalized.StartsWith("/shared/", StringComparison.OrdinalIgnoreCase))
+        {
+            title = "Secure Document Download | De Rose Attorneys Inc.";
+            description = "Encrypted external document exchange powered by De Rose Attorneys Inc.";
+            h1 = "Secure Document Exchange";
+            lead = "Enter the access password provided by your attorney to download this encrypted file.";
+            robots = "noindex, nofollow";
+        }
         else if (normalized.StartsWith("/practice-areas/", StringComparison.OrdinalIgnoreCase))
         {
             var slug = normalized["/practice-areas/".Length..];

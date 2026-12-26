@@ -2,6 +2,7 @@ using CdrAttorneys.Api.Data;
 using CdrAttorneys.Api.Models;
 using CdrAttorneys.Api.Services;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
 
 namespace CdrAttorneys.Api.Controllers;
@@ -11,20 +12,29 @@ namespace CdrAttorneys.Api.Controllers;
 public class ClientPortalController(
     AppDbContext db,
     AuthService authService,
+    AuthLockoutService lockoutService,
     VaultEncryptionService vault,
+    ClamAvScannerService clamAv,
+    PdfSigningService pdfSigner,
     IConfiguration config) : ControllerBase
 {
-    private const long MaxDocSizeBytes = 15 * 1024 * 1024;
+    private const long MaxDocSizeBytes = 50 * 1024 * 1024;
     private static readonly HashSet<string> AllowedDocExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".jpg", ".jpeg", ".png", ".webp", ".txt"
     };
 
-    public record LoginRequest(string Email, string Password);
+    public record LoginRequest(string Email, string Password, string? TotpCode = null);
     public record ChangePasswordRequest(string CurrentPassword, string NewPassword);
+    public record VerifyTotpRequest(string Code);
+    public record DisableTotpRequest(string Password, string Code);
+    public record SignDocumentRequest(bool ConsentAccepted, string SignatureImageBase64);
     public record PostMessageRequest(string Body);
 
-    private string ClientIp => HttpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
+    private string ClientIp =>
+        Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+        ?? HttpContext.Connection.RemoteIpAddress?.ToString()
+        ?? string.Empty;
 
     private async Task<PortalClient?> GetAuthenticatedClientAsync()
     {
@@ -37,6 +47,7 @@ public class ClientPortalController(
         if (payload is null) return null;
 
         var client = await db.PortalClients.FirstOrDefaultAsync(c => c.Id == payload.ClientId && c.IsActive);
+        if (client is null || client.TokenVersion != payload.Tv) return null;
         return client;
     }
 
@@ -61,48 +72,67 @@ public class ClientPortalController(
     {
         return Ok(new
         {
-            docuSealUrl = config["Portal:DocuSealUrl"] ?? "https://staging-sign.deroseattorneys.co.za",
-            nextcloudUrl = config["Portal:NextcloudUrl"] ?? "https://staging-vault.deroseattorneys.co.za",
-            isStaging = config.GetValue<bool>("Staging:NoIndex")
+            isStaging = config.GetValue<bool>("Staging:NoIndex"),
+            maxUploadMb = 50,
+            encryptionAlgorithm = "AES-256-GCM",
+            malwareScanningEnabled = clamAv.IsEnabled
         });
     }
 
     [HttpPost("auth/login")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> Login([FromBody] LoginRequest request)
     {
         if (string.IsNullOrWhiteSpace(request.Email) || string.IsNullOrWhiteSpace(request.Password))
             return BadRequest(new { message = "Email and password are required." });
 
         var email = request.Email.Trim().ToLowerInvariant();
-        var client = await db.PortalClients.FirstOrDefaultAsync(c => c.Email == email);
-        if (client is null || !client.IsActive || !authService.VerifyClientPassword(client, request.Password))
+        var lockKey = $"client:{email}";
+        if (lockoutService.IsLockedOut(lockKey))
         {
-            await WriteAuditAsync(email, "CLIENT_LOGIN_FAILED", "PortalClient", client?.Id.ToString() ?? "0", "Invalid credentials or suspended account");
+            await WriteAuditAsync(email, "BRUTE_FORCE_LOCKED", "PortalClient", "0", "Blocked login attempt during active lockout");
             return Unauthorized(new { message = "Invalid email or password." });
         }
 
+        var client = await db.PortalClients.FirstOrDefaultAsync(c => c.Email == email);
+        if (client is null || !client.IsActive || !authService.VerifyClientPassword(client, request.Password))
+        {
+            var triggered = lockoutService.RecordFailure(lockKey);
+            await WriteAuditAsync(email, triggered ? "BRUTE_FORCE_LOCKOUT" : "CLIENT_LOGIN_FAILED", "PortalClient", client?.Id.ToString() ?? "0", "Invalid credentials or suspended account");
+            return Unauthorized(new { message = "Invalid email or password." });
+        }
+
+        if (client.TotpEnabled && !string.IsNullOrWhiteSpace(client.TotpSecretEncrypted))
+        {
+            if (string.IsNullOrWhiteSpace(request.TotpCode))
+            {
+                return Ok(new { requiresTwoFactor = true });
+            }
+            var secret = vault.DecryptString(client.TotpSecretEncrypted);
+            if (!TotpService.VerifyCode(secret, request.TotpCode))
+            {
+                var triggered = lockoutService.RecordFailure(lockKey);
+                await WriteAuditAsync(email, triggered ? "BRUTE_FORCE_LOCKOUT" : "CLIENT_2FA_FAILED", "PortalClient", client.Id.ToString(), "Invalid TOTP code");
+                return Unauthorized(new { message = "Invalid authenticator code." });
+            }
+        }
+
+        lockoutService.RecordSuccess(lockKey);
         client.LastLoginAt = DateTime.UtcNow;
         await db.SaveChangesAsync();
-        await WriteAuditAsync(client.Email, "CLIENT_LOGIN", "PortalClient", client.Id.ToString(), "Signed in to client portal");
+        await WriteAuditAsync(client.Email, "CLIENT_LOGIN", "PortalClient", client.Id.ToString(), "Signed in to unified client portal");
 
         var token = authService.CreateClientToken(client);
         return Ok(new
         {
+            requiresTwoFactor = false,
             token,
-            client = new
-            {
-                client.Id,
-                client.FullName,
-                client.CompanyName,
-                client.Email,
-                client.Phone,
-                client.MustChangePassword,
-                client.NextcloudFolderUrl
-            }
+            client = ToClientDto(client)
         });
     }
 
     [HttpPost("auth/change-password")]
+    [EnableRateLimiting("auth")]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordRequest request)
     {
         var client = await GetAuthenticatedClientAsync();
@@ -116,10 +146,70 @@ public class ClientPortalController(
 
         client.PasswordHash = authService.HashClientPassword(client, request.NewPassword);
         client.MustChangePassword = false;
+        client.TokenVersion++;
         await db.SaveChangesAsync();
-        await WriteAuditAsync(client.Email, "CLIENT_PASSWORD_CHANGED", "PortalClient", client.Id.ToString(), "Client replaced temporary/existing password");
+        await WriteAuditAsync(client.Email, "CLIENT_PASSWORD_CHANGED", "PortalClient", client.Id.ToString(), "Client replaced password; prior tokens revoked");
 
-        return Ok(new { message = "Password updated successfully.", mustChangePassword = false });
+        var newToken = authService.CreateClientToken(client);
+        return Ok(new { message = "Password updated successfully.", mustChangePassword = false, token = newToken });
+    }
+
+    [HttpPost("auth/2fa/setup")]
+    public async Task<IActionResult> SetupTwoFactor()
+    {
+        var client = await GetAuthenticatedClientAsync();
+        if (client is null) return Unauthorized(new { message = "Please sign in." });
+
+        var secret = TotpService.GenerateSecretBase32();
+        client.TotpSecretEncrypted = vault.EncryptString(secret);
+        client.TotpEnabled = false;
+        await db.SaveChangesAsync();
+
+        var otpauthUri = TotpService.BuildOtpAuthUri(client.Email, secret);
+        await WriteAuditAsync(client.Email, "CLIENT_2FA_SETUP_INITIATED", "PortalClient", client.Id.ToString(), "Generated TOTP secret");
+        return Ok(new { secret, otpauthUri });
+    }
+
+    [HttpPost("auth/2fa/verify")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> VerifyTwoFactor([FromBody] VerifyTotpRequest request)
+    {
+        var client = await GetAuthenticatedClientAsync();
+        if (client is null) return Unauthorized(new { message = "Please sign in." });
+        if (string.IsNullOrWhiteSpace(client.TotpSecretEncrypted))
+            return BadRequest(new { message = "Start 2FA setup first." });
+
+        var secret = vault.DecryptString(client.TotpSecretEncrypted);
+        if (!TotpService.VerifyCode(secret, request.Code))
+            return BadRequest(new { message = "Invalid 6-digit authenticator code." });
+
+        client.TotpEnabled = true;
+        await db.SaveChangesAsync();
+        await WriteAuditAsync(client.Email, "CLIENT_2FA_ENABLED", "PortalClient", client.Id.ToString(), "Enabled TOTP two-factor authentication");
+        return Ok(new { totpEnabled = true, message = "Two-factor authentication is now enabled." });
+    }
+
+    [HttpPost("auth/2fa/disable")]
+    [EnableRateLimiting("auth")]
+    public async Task<IActionResult> DisableTwoFactor([FromBody] DisableTotpRequest request)
+    {
+        var client = await GetAuthenticatedClientAsync();
+        if (client is null) return Unauthorized(new { message = "Please sign in." });
+        if (!authService.VerifyClientPassword(client, request.Password))
+            return BadRequest(new { message = "Password is incorrect." });
+
+        if (client.TotpEnabled && !string.IsNullOrWhiteSpace(client.TotpSecretEncrypted))
+        {
+            var secret = vault.DecryptString(client.TotpSecretEncrypted);
+            if (!TotpService.VerifyCode(secret, request.Code))
+                return BadRequest(new { message = "Invalid authenticator code." });
+        }
+
+        client.TotpEnabled = false;
+        client.TotpSecretEncrypted = string.Empty;
+        await db.SaveChangesAsync();
+        await WriteAuditAsync(client.Email, "CLIENT_2FA_DISABLED", "PortalClient", client.Id.ToString(), "Disabled TOTP two-factor authentication");
+        return Ok(new { totpEnabled = false, message = "Two-factor authentication disabled." });
     }
 
     [HttpGet("me")]
@@ -152,16 +242,7 @@ public class ClientPortalController(
 
         return Ok(new
         {
-            client = new
-            {
-                client.Id,
-                client.FullName,
-                client.CompanyName,
-                client.Email,
-                client.Phone,
-                client.MustChangePassword,
-                client.NextcloudFolderUrl
-            },
+            client = ToClientDto(client),
             summary = new
             {
                 activeMatters = matters.Count,
@@ -221,10 +302,10 @@ public class ClientPortalController(
             Documents = matter.Documents
                 .Where(x => x.IsClientVisible)
                 .OrderByDescending(x => x.UploadedAt)
-                .Select(x => new { x.Id, x.OriginalFileName, x.ContentType, x.SizeBytes, x.Sha256Hash, x.Category, x.UploadedByRole, x.UploadedByName, x.UploadedAt }),
+                .Select(x => new { x.Id, x.OriginalFileName, x.ContentType, x.SizeBytes, x.Sha256Hash, x.Category, x.Folder, x.UploadedByRole, x.UploadedByName, x.UploadedAt }),
             Signatures = matter.Signatures
                 .OrderByDescending(x => x.RequestedAt)
-                .Select(x => new { x.Id, x.Title, x.Status, x.SigningUrl, x.ExternalProvider, x.RequestedAt, x.SignedAt }),
+                .Select(x => new { x.Id, x.Title, x.Status, x.SourceDocumentId, x.SignedDocumentId, x.VerificationCode, x.ExternalProvider, x.RequestedAt, x.SignedAt }),
             Messages = matter.Messages
                 .OrderBy(x => x.CreatedAt)
                 .Select(x => new { x.Id, x.SenderRole, x.SenderName, x.Body, x.CreatedAt }),
@@ -246,6 +327,7 @@ public class ClientPortalController(
         int id,
         IFormFile? file,
         [FromForm] string? category,
+        [FromForm] string? folder,
         [FromForm] int? ficaItemId)
     {
         var client = await GetAuthenticatedClientAsync();
@@ -255,14 +337,34 @@ public class ClientPortalController(
         if (matter is null) return NotFound(new { message = "Matter not found." });
 
         if (file is null || file.Length == 0) return BadRequest(new { message = "Please select a file." });
-        if (file.Length > MaxDocSizeBytes) return BadRequest(new { message = "File must be 15 MB or smaller." });
+        if (file.Length > MaxDocSizeBytes) return BadRequest(new { message = "File must be 50 MB or smaller." });
 
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (!AllowedDocExtensions.Contains(ext))
             return BadRequest(new { message = "Allowed types: PDF, DOCX, DOC, XLSX, XLS, JPG, PNG, WebP, TXT." });
 
-        await using var stream = file.OpenReadStream();
-        var encrypted = await vault.EncryptAndSaveAsync(stream);
+        await using var ms = new MemoryStream();
+        await file.CopyToAsync(ms);
+        var rawBytes = ms.ToArray();
+
+        if (!FileValidationHelper.HasValidMagicBytes(rawBytes.AsSpan(0, Math.Min(16, rawBytes.Length)), ext))
+            return BadRequest(new { message = "File contents do not match the declared file type." });
+
+        var scan = await clamAv.ScanAsync(rawBytes);
+        if (scan.ScannerUnavailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = scan.ThreatName });
+        if (!scan.IsClean)
+        {
+            await WriteAuditAsync(client.Email, "MALWARE_UPLOAD_BLOCKED", "EncryptedDocument", id.ToString(), $"Blocked {file.FileName}: {scan.ThreatName}");
+            return BadRequest(new { message = $"Upload blocked by security scan ({scan.ThreatName})." });
+        }
+
+        ms.Position = 0;
+        var encrypted = await vault.EncryptAndSaveAsync(ms);
+
+        var resolvedFolder = string.IsNullOrWhiteSpace(folder)
+            ? (ficaItemId.HasValue ? "FICA" : "General")
+            : folder.Trim();
 
         var doc = new EncryptedDocument
         {
@@ -275,6 +377,7 @@ public class ClientPortalController(
             EncryptionNonceBase64 = encrypted.NonceBase64,
             EncryptionTagBase64 = encrypted.TagBase64,
             Category = string.IsNullOrWhiteSpace(category) ? (ficaItemId.HasValue ? "FICA" : "Client Upload") : category.Trim(),
+            Folder = resolvedFolder,
             IsClientVisible = true,
             UploadedByRole = "Client",
             UploadedByName = client.FullName,
@@ -296,7 +399,7 @@ public class ClientPortalController(
             }
         }
 
-        await WriteAuditAsync(client.Email, "CLIENT_DOCUMENT_UPLOADED", "EncryptedDocument", doc.Id.ToString(), $"{matter.ReferenceNumber}: {doc.OriginalFileName} (AES-256-GCM)");
+        await WriteAuditAsync(client.Email, "CLIENT_DOCUMENT_UPLOADED", "EncryptedDocument", doc.Id.ToString(), $"{matter.ReferenceNumber}: {doc.OriginalFileName} [{doc.Folder}] (AES-256-GCM)");
 
         return Ok(new
         {
@@ -306,6 +409,7 @@ public class ClientPortalController(
             doc.SizeBytes,
             doc.Sha256Hash,
             doc.Category,
+            doc.Folder,
             doc.UploadedByRole,
             doc.UploadedByName,
             doc.UploadedAt
@@ -328,6 +432,134 @@ public class ClientPortalController(
 
         Response.Headers.CacheControl = "no-store";
         return File(bytes, doc.ContentType, doc.OriginalFileName);
+    }
+
+    [HttpGet("signatures/{sigId:int}/source-pdf")]
+    public async Task<IActionResult> GetSignatureSourcePdf(int sigId)
+    {
+        var client = await GetAuthenticatedClientAsync();
+        if (client is null) return Unauthorized(new { message = "Please sign in." });
+
+        var sig = await db.SignatureRequests
+            .Include(s => s.Matter)
+            .FirstOrDefaultAsync(s => s.Id == sigId && s.Matter.ClientId == client.Id);
+        if (sig is null || !sig.SourceDocumentId.HasValue) return NotFound(new { message = "Source PDF not found." });
+
+        var doc = await db.EncryptedDocuments.FirstOrDefaultAsync(d => d.Id == sig.SourceDocumentId.Value && d.MatterId == sig.MatterId);
+        if (doc is null) return NotFound(new { message = "Source PDF not found." });
+
+        var bytes = await vault.DecryptAsync(doc.StoredFileName, doc.EncryptionNonceBase64, doc.EncryptionTagBase64, doc.Sha256Hash);
+        Response.Headers.CacheControl = "no-store";
+        return File(bytes, "application/pdf");
+    }
+
+    [HttpPost("signatures/{sigId:int}/sign")]
+    public async Task<IActionResult> SignDocument(int sigId, [FromBody] SignDocumentRequest request)
+    {
+        var client = await GetAuthenticatedClientAsync();
+        if (client is null) return Unauthorized(new { message = "Please sign in." });
+
+        if (!request.ConsentAccepted)
+            return BadRequest(new { message = "You must confirm electronic execution consent under ECTA Act 25 of 2002." });
+
+        if (string.IsNullOrWhiteSpace(request.SignatureImageBase64))
+            return BadRequest(new { message = "Signature image is required." });
+
+        var sig = await db.SignatureRequests
+            .Include(s => s.Matter)
+            .FirstOrDefaultAsync(s => s.Id == sigId && s.Matter.ClientId == client.Id);
+        if (sig is null) return NotFound(new { message = "Signature request not found." });
+        if (sig.Status == "Signed") return BadRequest(new { message = "This document has already been signed." });
+        if (!sig.SourceDocumentId.HasValue) return BadRequest(new { message = "No source PDF is attached to this request." });
+
+        var sourceDoc = await db.EncryptedDocuments.FirstOrDefaultAsync(d => d.Id == sig.SourceDocumentId.Value && d.MatterId == sig.MatterId);
+        if (sourceDoc is null) return NotFound(new { message = "Source PDF not found." });
+
+        var b64 = request.SignatureImageBase64;
+        var comma = b64.IndexOf(',');
+        if (comma >= 0) b64 = b64[(comma + 1)..];
+
+        byte[] sigPng;
+        try
+        {
+            sigPng = Convert.FromBase64String(b64);
+        }
+        catch
+        {
+            return BadRequest(new { message = "Invalid signature image format." });
+        }
+
+        if (sigPng.Length > 512 * 1024 || !FileValidationHelper.HasValidMagicBytes(sigPng, ".png"))
+            return BadRequest(new { message = "Signature must be a valid PNG image." });
+
+        var sourceBytes = await vault.DecryptAsync(sourceDoc.StoredFileName, sourceDoc.EncryptionNonceBase64, sourceDoc.EncryptionTagBase64, sourceDoc.Sha256Hash);
+        var nowUtc = DateTime.UtcNow;
+        var signed = pdfSigner.SignPdf(sourceBytes, sigPng, new PdfSigningMetadata(
+            sig.Title,
+            sig.Matter.ReferenceNumber,
+            client.FullName,
+            client.Email,
+            ClientIp,
+            Request.Headers.UserAgent.ToString(),
+            sourceDoc.Sha256Hash,
+            nowUtc));
+
+        await using var signedMs = new MemoryStream(signed.PdfBytes);
+        var encryptedSigned = await vault.EncryptAndSaveAsync(signedMs);
+
+        var baseName = Path.GetFileNameWithoutExtension(sourceDoc.OriginalFileName);
+        var signedDoc = new EncryptedDocument
+        {
+            MatterId = sig.MatterId,
+            OriginalFileName = $"{baseName}-SIGNED-{signed.VerificationCode}.pdf",
+            StoredFileName = encryptedSigned.StoredFileName,
+            ContentType = "application/pdf",
+            SizeBytes = encryptedSigned.SizeBytes,
+            Sha256Hash = encryptedSigned.Sha256Hash,
+            EncryptionNonceBase64 = encryptedSigned.NonceBase64,
+            EncryptionTagBase64 = encryptedSigned.TagBase64,
+            Category = "Signed Instrument",
+            Folder = "Signed Instruments",
+            IsClientVisible = true,
+            UploadedByRole = "Client",
+            UploadedByName = client.FullName,
+            UploadedAt = nowUtc
+        };
+        db.EncryptedDocuments.Add(signedDoc);
+        await db.SaveChangesAsync();
+
+        sig.Status = "Signed";
+        sig.SignedDocumentId = signedDoc.Id;
+        sig.SignedAt = nowUtc;
+        sig.SignerIp = ClientIp;
+        sig.VerificationCode = signed.VerificationCode;
+        sig.Matter.UpdatedAt = nowUtc;
+
+        // Auto-link to Mandate FICA item if applicable
+        if (sig.Title.Contains("Mandate", StringComparison.OrdinalIgnoreCase) ||
+            sig.Title.Contains("Fee", StringComparison.OrdinalIgnoreCase))
+        {
+            var mandateFica = await db.MatterFicaItems.FirstOrDefaultAsync(
+                f => f.MatterId == sig.MatterId && f.RequirementName.Contains("Mandate") && f.Status == "Pending");
+            if (mandateFica is not null)
+            {
+                mandateFica.Status = "Submitted";
+                mandateFica.LinkedDocumentId = signedDoc.Id;
+                mandateFica.UpdatedAt = nowUtc;
+            }
+        }
+
+        await db.SaveChangesAsync();
+        await WriteAuditAsync(client.Email, "DOCUMENT_SIGNED", "SignatureRequest", sig.Id.ToString(), $"Executed '{sig.Title}' ({signed.VerificationCode}, seal={signed.SealHash[..12]}...)");
+
+        return Ok(new
+        {
+            status = sig.Status,
+            signedAt = sig.SignedAt,
+            verificationCode = sig.VerificationCode,
+            signedDocumentId = signedDoc.Id,
+            signedFileName = signedDoc.OriginalFileName
+        });
     }
 
     [HttpPost("matters/{id:int}/messages")]
@@ -355,4 +587,15 @@ public class ClientPortalController(
 
         return Ok(new { msg.Id, msg.SenderRole, msg.SenderName, msg.Body, msg.CreatedAt });
     }
+
+    private static object ToClientDto(PortalClient client) => new
+    {
+        client.Id,
+        client.FullName,
+        client.CompanyName,
+        client.Email,
+        client.Phone,
+        client.MustChangePassword,
+        client.TotpEnabled
+    };
 }

@@ -2,13 +2,14 @@ using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using CdrAttorneys.Api.Filters;
 using CdrAttorneys.Api.Models;
+using CdrAttorneys.Api.Services;
 using Microsoft.AspNetCore.Mvc;
 
 namespace CdrAttorneys.Api.Controllers;
 
 [ApiController]
 [Route("api/admin/media")]
-public partial class AdminMediaController(IWebHostEnvironment env) : ControllerBase
+public partial class AdminMediaController(IWebHostEnvironment env, ClamAvScannerService clamAv) : ControllerBase
 {
     private const long MaxFileSizeBytes = 10 * 1024 * 1024; // 10 MB
 
@@ -60,13 +61,17 @@ public partial class AdminMediaController(IWebHostEnvironment env) : ControllerB
         if (string.IsNullOrEmpty(ext) || !AllowedExtensions.Contains(ext))
             return BadRequest(new { message = "Only JPG, PNG, WebP, and GIF images are allowed." });
 
-        await using var stream = file.OpenReadStream();
-        var header = new byte[12];
-        var bytesRead = await stream.ReadAsync(header.AsMemory(0, header.Length));
-        if (!IsValidImageHeader(header.AsSpan(0, bytesRead), ext))
+        await using var ms = new MemoryStream();
+        await file.CopyToAsync(ms);
+        var rawBytes = ms.ToArray();
+        if (!IsValidImageHeader(rawBytes.AsSpan(0, Math.Min(12, rawBytes.Length)), ext))
             return BadRequest(new { message = "The uploaded file is not a valid image." });
 
-        stream.Position = 0;
+        var scan = await clamAv.ScanAsync(rawBytes);
+        if (scan.ScannerUnavailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = scan.ThreatName });
+        if (!scan.IsClean)
+            return BadRequest(new { message = $"Upload blocked by malware scanner ({scan.ThreatName})." });
 
         var rawBase = Path.GetFileNameWithoutExtension(file.FileName).ToLowerInvariant();
         var slug = NonSlugRegex().Replace(rawBase, "-").Trim('-');
@@ -77,10 +82,7 @@ public partial class AdminMediaController(IWebHostEnvironment env) : ControllerB
         var safeFileName = $"{DateTime.UtcNow:yyyyMMdd}-{slug}-{suffix}{ext}";
         var fullPath = Path.Combine(GetUploadsDirectory(), safeFileName);
 
-        await using (var outStream = System.IO.File.Create(fullPath))
-        {
-            await stream.CopyToAsync(outStream);
-        }
+        await System.IO.File.WriteAllBytesAsync(fullPath, rawBytes);
 
         var info = new FileInfo(fullPath);
         var dto = new MediaFileDto(safeFileName, $"/uploads/{safeFileName}", info.Length, info.LastWriteTimeUtc);

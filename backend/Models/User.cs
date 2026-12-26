@@ -8,6 +8,7 @@ public class User
     public string PasswordHash { get; set; } = string.Empty;
     public bool IsSuperUser { get; set; }
     public bool IsActive { get; set; } = true;
+    public int TokenVersion { get; set; } = 1;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
 
     public List<UserRole> UserRoles { get; set; } = [];

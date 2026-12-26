@@ -12,6 +12,9 @@ public class PortalClient
     public string PasswordHash { get; set; } = string.Empty;
     public bool MustChangePassword { get; set; } = true;
     public bool IsActive { get; set; } = true;
+    public int TokenVersion { get; set; } = 1;
+    public string TotpSecretEncrypted { get; set; } = string.Empty;
+    public bool TotpEnabled { get; set; } = false;
     public string NextcloudFolderUrl { get; set; } = string.Empty;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime? LastLoginAt { get; set; }
@@ -84,6 +87,7 @@ public class EncryptedDocument
     public string EncryptionNonceBase64 { get; set; } = string.Empty;
     public string EncryptionTagBase64 { get; set; } = string.Empty;
     public string Category { get; set; } = "General";
+    public string Folder { get; set; } = "General";
     public bool IsClientVisible { get; set; } = true;
     public string UploadedByRole { get; set; } = "Attorney"; // Attorney | Client
     public string UploadedByName { get; set; } = string.Empty;
@@ -98,10 +102,30 @@ public class SignatureRequest
     public string Title { get; set; } = string.Empty;
     public string Status { get; set; } = "Pending"; // Pending | Viewed | Signed | Declined
     public string SigningUrl { get; set; } = string.Empty;
-    public string ExternalProvider { get; set; } = "DocuSeal";
+    public string ExternalProvider { get; set; } = "Groundwork E-Sign (ECTA)";
+    public int? SourceDocumentId { get; set; }
+    public int? SignedDocumentId { get; set; }
+    public string SignerIp { get; set; } = string.Empty;
+    public string VerificationCode { get; set; } = string.Empty;
     public string RequestedByEmail { get; set; } = string.Empty;
     public DateTime RequestedAt { get; set; } = DateTime.UtcNow;
     public DateTime? SignedAt { get; set; }
+}
+
+public class VaultShareLink
+{
+    public int Id { get; set; }
+    public int DocumentId { get; set; }
+    public EncryptedDocument Document { get; set; } = null!;
+    public string Token { get; set; } = string.Empty;
+    public string RecipientLabel { get; set; } = string.Empty;
+    public string PasswordHash { get; set; } = string.Empty;
+    public DateTime ExpiresAtUtc { get; set; }
+    public int MaxDownloads { get; set; } = 5;
+    public int DownloadCount { get; set; }
+    public bool IsRevoked { get; set; }
+    public string CreatedByEmail { get; set; } = string.Empty;
+    public DateTime CreatedAtUtc { get; set; } = DateTime.UtcNow;
 }
 
 public class MatterMessage

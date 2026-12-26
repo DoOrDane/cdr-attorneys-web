@@ -103,6 +103,34 @@ public class VaultEncryptionService
         return plaintext;
     }
 
+    public string EncryptString(string plaintext)
+    {
+        var data = Encoding.UTF8.GetBytes(plaintext);
+        var nonce = RandomNumberGenerator.GetBytes(NonceSize);
+        var ciphertext = new byte[data.Length];
+        var tag = new byte[TagSize];
+        using (var aes = new AesGcm(_key, TagSize))
+        {
+            aes.Encrypt(nonce, data, ciphertext, tag);
+        }
+        return $"{Convert.ToBase64String(nonce)}.{Convert.ToBase64String(tag)}.{Convert.ToBase64String(ciphertext)}";
+    }
+
+    public string DecryptString(string encoded)
+    {
+        var parts = encoded.Split('.');
+        if (parts.Length != 3) throw new CryptographicException("Invalid encrypted string format.");
+        var nonce = Convert.FromBase64String(parts[0]);
+        var tag = Convert.FromBase64String(parts[1]);
+        var ciphertext = Convert.FromBase64String(parts[2]);
+        var plaintext = new byte[ciphertext.Length];
+        using (var aes = new AesGcm(_key, TagSize))
+        {
+            aes.Decrypt(nonce, ciphertext, tag, plaintext);
+        }
+        return Encoding.UTF8.GetString(plaintext);
+    }
+
     public void Delete(string storedFileName)
     {
         if (string.IsNullOrWhiteSpace(storedFileName) || Path.GetFileName(storedFileName) != storedFileName)

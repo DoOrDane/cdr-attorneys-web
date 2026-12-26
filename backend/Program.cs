@@ -1,12 +1,63 @@
+using System.Threading.RateLimiting;
 using CdrAttorneys.Api.Data;
 using CdrAttorneys.Api.Middleware;
 using CdrAttorneys.Api.Services;
 using Microsoft.AspNetCore.HttpOverrides;
+using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.AspNetCore.ResponseCompression;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 
 var builder = WebApplication.CreateBuilder(args);
+
+builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
+
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
+    options.GlobalLimiter = PartitionedRateLimiter.Create<HttpContext, string>(ctx =>
+    {
+        var ip = ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+                 ?? ctx.Connection.RemoteIpAddress?.ToString()
+                 ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"global:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 120,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+    options.AddPolicy("auth", ctx =>
+    {
+        var ip = ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+                 ?? ctx.Connection.RemoteIpAddress?.ToString()
+                 ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"auth:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(1),
+                QueueLimit = 0
+            });
+    });
+    options.AddPolicy("public-form", ctx =>
+    {
+        var ip = ctx.Request.Headers["CF-Connecting-IP"].FirstOrDefault()
+                 ?? ctx.Connection.RemoteIpAddress?.ToString()
+                 ?? "unknown";
+        return RateLimitPartition.GetFixedWindowLimiter(
+            $"form:{ip}",
+            _ => new FixedWindowRateLimiterOptions
+            {
+                PermitLimit = 5,
+                Window = TimeSpan.FromMinutes(5),
+                QueueLimit = 0
+            });
+    });
+});
 
 builder.Services.AddResponseCompression(options =>
 {
@@ -16,8 +67,11 @@ builder.Services.AddResponseCompression(options =>
 });
 builder.Services.AddControllers();
 builder.Services.AddSingleton<AuthService>();
+builder.Services.AddSingleton<AuthLockoutService>();
 builder.Services.AddSingleton<EmailService>();
 builder.Services.AddSingleton<VaultEncryptionService>();
+builder.Services.AddSingleton<ClamAvScannerService>();
+builder.Services.AddSingleton<PdfSigningService>();
 builder.Services.AddDbContext<AppDbContext>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")
         ?? "Data Source=cdr_attorneys.db"));
@@ -62,6 +116,8 @@ app.UseForwardedHeaders(new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 });
+app.UseMiddleware<SecurityHeadersMiddleware>();
+app.UseRateLimiter();
 app.UseResponseCompression();
 app.UseCors("AngularDev");
 app.UseStaticFiles(new StaticFileOptions
@@ -237,6 +293,23 @@ static async Task EnsurePortalTablesAsync(AppDbContext db)
         );
         """,
         """
+        CREATE TABLE IF NOT EXISTS "VaultShareLinks" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_VaultShareLinks" PRIMARY KEY AUTOINCREMENT,
+            "DocumentId" INTEGER NOT NULL,
+            "Token" TEXT NOT NULL,
+            "RecipientLabel" TEXT NOT NULL,
+            "PasswordHash" TEXT NOT NULL,
+            "ExpiresAtUtc" TEXT NOT NULL,
+            "MaxDownloads" INTEGER NOT NULL,
+            "DownloadCount" INTEGER NOT NULL,
+            "IsRevoked" INTEGER NOT NULL,
+            "CreatedByEmail" TEXT NOT NULL,
+            "CreatedAtUtc" TEXT NOT NULL,
+            CONSTRAINT "FK_VaultShareLinks_EncryptedDocuments_DocumentId" FOREIGN KEY ("DocumentId") REFERENCES "EncryptedDocuments" ("Id") ON DELETE CASCADE
+        );
+        """,
+        """CREATE UNIQUE INDEX IF NOT EXISTS "IX_VaultShareLinks_Token" ON "VaultShareLinks" ("Token");""",
+        """
         CREATE TABLE IF NOT EXISTS "BenchmarkRuns" (
             "Id" INTEGER NOT NULL CONSTRAINT "PK_BenchmarkRuns" PRIMARY KEY AUTOINCREMENT,
             "CommitSha" TEXT NOT NULL,
@@ -266,5 +339,51 @@ static async Task EnsurePortalTablesAsync(AppDbContext db)
     foreach (var sql in statements)
     {
         await db.Database.ExecuteSqlRawAsync(sql);
+    }
+
+    var columnMigrations = new (string Table, string Column, string Definition)[]
+    {
+        ("Users", "TokenVersion", "INTEGER NOT NULL DEFAULT 1"),
+        ("PortalClients", "TokenVersion", "INTEGER NOT NULL DEFAULT 1"),
+        ("PortalClients", "TotpSecretEncrypted", "TEXT NOT NULL DEFAULT ''"),
+        ("PortalClients", "TotpEnabled", "INTEGER NOT NULL DEFAULT 0"),
+        ("EncryptedDocuments", "Folder", "TEXT NOT NULL DEFAULT 'General'"),
+        ("SignatureRequests", "SourceDocumentId", "INTEGER NULL"),
+        ("SignatureRequests", "SignedDocumentId", "INTEGER NULL"),
+        ("SignatureRequests", "SignerIp", "TEXT NOT NULL DEFAULT ''"),
+        ("SignatureRequests", "VerificationCode", "TEXT NOT NULL DEFAULT ''")
+    };
+
+    var conn = db.Database.GetDbConnection();
+    await conn.OpenAsync();
+    try
+    {
+        foreach (var (table, column, definition) in columnMigrations)
+        {
+            var exists = false;
+            await using (var cmd = conn.CreateCommand())
+            {
+                cmd.CommandText = $"PRAGMA table_info(\"{table}\");";
+                await using var reader = await cmd.ExecuteReaderAsync();
+                while (await reader.ReadAsync())
+                {
+                    if (string.Equals(reader.GetString(1), column, StringComparison.OrdinalIgnoreCase))
+                    {
+                        exists = true;
+                        break;
+                    }
+                }
+            }
+            if (!exists)
+            {
+                await using var alter = conn.CreateCommand();
+                alter.CommandText = $"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {definition};";
+                await alter.ExecuteNonQueryAsync();
+            }
+        }
+    }
+    finally
+    {
+        await conn.CloseAsync();
     }
 }

@@ -9,13 +9,20 @@ export interface PortalClientSession {
   email: string;
   phone: string;
   mustChangePassword: boolean;
-  nextcloudFolderUrl: string;
+  totpEnabled: boolean;
 }
 
 export interface PortalConfig {
-  docuSealUrl: string;
-  nextcloudUrl: string;
   isStaging: boolean;
+  maxUploadMb: number;
+  encryptionAlgorithm: string;
+  malwareScanningEnabled: boolean;
+}
+
+export interface PortalLoginResponse {
+  requiresTwoFactor?: boolean;
+  token?: string;
+  client?: PortalClientSession;
 }
 
 export interface PortalMatterSummary {
@@ -69,6 +76,7 @@ export interface PortalDocument {
   sizeBytes: number;
   sha256Hash: string;
   category: string;
+  folder: string;
   uploadedByRole: string;
   uploadedByName: string;
   uploadedAt: string;
@@ -78,7 +86,9 @@ export interface PortalSignature {
   id: number;
   title: string;
   status: string;
-  signingUrl: string;
+  sourceDocumentId: number | null;
+  signedDocumentId: number | null;
+  verificationCode: string;
   externalProvider: string;
   requestedAt: string;
   signedAt: string | null;
@@ -147,13 +157,15 @@ export class PortalApiService {
     return this.http.get<PortalConfig>('/api/portal/config');
   }
 
-  login(email: string, password: string): Observable<{ token: string; client: PortalClientSession }> {
+  login(email: string, password: string, totpCode?: string): Observable<PortalLoginResponse> {
     return this.http
-      .post<{ token: string; client: PortalClientSession }>('/api/portal/auth/login', { email, password })
+      .post<PortalLoginResponse>('/api/portal/auth/login', { email, password, totpCode })
       .pipe(
         tap((res) => {
-          localStorage.setItem(PORTAL_TOKEN_KEY, res.token);
-          this.currentClient.set(res.client);
+          if (res.token && res.client) {
+            localStorage.setItem(PORTAL_TOKEN_KEY, res.token);
+            this.currentClient.set(res.client);
+          }
         })
       );
   }
@@ -163,17 +175,44 @@ export class PortalApiService {
     this.currentClient.set(null);
   }
 
-  changePassword(currentPassword: string, newPassword: string): Observable<{ message: string; mustChangePassword: boolean }> {
+  changePassword(currentPassword: string, newPassword: string): Observable<{ message: string; mustChangePassword: boolean; token?: string }> {
     return this.http
-      .post<{ message: string; mustChangePassword: boolean }>(
+      .post<{ message: string; mustChangePassword: boolean; token?: string }>(
         '/api/portal/auth/change-password',
         { currentPassword, newPassword },
         { headers: this.headers() }
       )
       .pipe(
-        tap(() => {
+        tap((res) => {
+          if (res.token) localStorage.setItem(PORTAL_TOKEN_KEY, res.token);
           const cur = this.currentClient();
           if (cur) this.currentClient.set({ ...cur, mustChangePassword: false });
+        })
+      );
+  }
+
+  setup2fa(): Observable<{ secret: string; otpauthUri: string }> {
+    return this.http.post<{ secret: string; otpauthUri: string }>('/api/portal/auth/2fa/setup', {}, { headers: this.headers() });
+  }
+
+  verify2fa(code: string): Observable<{ totpEnabled: boolean; message: string }> {
+    return this.http
+      .post<{ totpEnabled: boolean; message: string }>('/api/portal/auth/2fa/verify', { code }, { headers: this.headers() })
+      .pipe(
+        tap(() => {
+          const cur = this.currentClient();
+          if (cur) this.currentClient.set({ ...cur, totpEnabled: true });
+        })
+      );
+  }
+
+  disable2fa(password: string, code: string): Observable<{ totpEnabled: boolean; message: string }> {
+    return this.http
+      .post<{ totpEnabled: boolean; message: string }>('/api/portal/auth/2fa/disable', { password, code }, { headers: this.headers() })
+      .pipe(
+        tap(() => {
+          const cur = this.currentClient();
+          if (cur) this.currentClient.set({ ...cur, totpEnabled: false });
         })
       );
   }
@@ -188,10 +227,11 @@ export class PortalApiService {
     return this.http.get<PortalMatterDetail>(`/api/portal/matters/${id}`, { headers: this.headers() });
   }
 
-  uploadDocument(matterId: number, file: File, category: string, ficaItemId?: number): Observable<PortalDocument> {
+  uploadDocument(matterId: number, file: File, category: string, folder: string, ficaItemId?: number): Observable<PortalDocument> {
     const form = new FormData();
     form.append('file', file);
     form.append('category', category);
+    form.append('folder', folder);
     if (ficaItemId) form.append('ficaItemId', String(ficaItemId));
     return this.http.post<PortalDocument>(`/api/portal/matters/${matterId}/documents`, form, {
       headers: this.headers(),
@@ -203,6 +243,33 @@ export class PortalApiService {
       headers: this.headers(),
       responseType: 'blob',
     });
+  }
+
+  getSignatureSourcePdf(sigId: number): Observable<Blob> {
+    return this.http.get(`/api/portal/signatures/${sigId}/source-pdf`, {
+      headers: this.headers(),
+      responseType: 'blob',
+    });
+  }
+
+  signDocument(sigId: number, signatureImageBase64: string, consentAccepted: boolean): Observable<{
+    status: string;
+    signedAt: string;
+    verificationCode: string;
+    signedDocumentId: number;
+    signedFileName: string;
+  }> {
+    return this.http.post<{
+      status: string;
+      signedAt: string;
+      verificationCode: string;
+      signedDocumentId: number;
+      signedFileName: string;
+    }>(
+      `/api/portal/signatures/${sigId}/sign`,
+      { signatureImageBase64, consentAccepted },
+      { headers: this.headers() }
+    );
   }
 
   sendMessage(matterId: number, body: string): Observable<PortalMessage> {

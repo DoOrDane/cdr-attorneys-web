@@ -3,8 +3,19 @@ services:
     image: mcr.microsoft.com/dotnet/aspnet@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
     container_name: cdr-staging-app
     restart: unless-stopped
+    user: "1654:1654"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=128m
     working_dir: /app
     command: ["dotnet", "/app/CdrAttorneys.Api.dll", "--urls", "http://0.0.0.0:5055"]
+    depends_on:
+      cdr-staging-clamav:
+        condition: service_healthy
     ports:
       - "127.0.0.1:5055:5055"
     volumes:
@@ -12,12 +23,15 @@ services:
       - ./data:/app/data
     environment:
       ASPNETCORE_ENVIRONMENT: Production
+      HOME: /tmp
+      DOTNET_EnableDiagnostics: "0"
       ConnectionStrings__DefaultConnection: "Data Source=/app/data/cdr_attorneys.db"
       Auth__Secret: "${AUTH_SECRET}"
       Vault__MasterKey: "${VAULT_MASTER_KEY}"
       Staging__NoIndex: "true"
-      Portal__DocuSealUrl: "https://staging-sign.deroseattorneys.co.za"
-      Portal__NextcloudUrl: "https://staging-vault.deroseattorneys.co.za"
+      ClamAv__Enabled: "true"
+      ClamAv__Host: "cdr-staging-clamav"
+      ClamAv__Port: "3310"
       EmailSettings__ToEmail: "derose.daneantonio@gmail.com"
       EmailSettings__SmtpHost: "${SMTP_HOST}"
       EmailSettings__SmtpPort: "${SMTP_PORT}"
@@ -32,78 +46,30 @@ services:
     networks:
       - cdr-staging-net
 
-  cdr-staging-docuseal:
-    image: docuseal/docuseal@sha256:50775ac082f1abcea36460c52a88a7bf7fab3624c47cf74acb9754699f65c0dd
-    container_name: cdr-staging-docuseal
+  cdr-staging-clamav:
+    image: clamav/clamav-debian@sha256:cae7b04f62d66416f2355847b4b300df1d6c18244a15cc6ec1733665eafac9a4
+    container_name: cdr-staging-clamav
     restart: unless-stopped
-    ports:
-      - "127.0.0.1:5056:3000"
-    volumes:
-      - ./docuseal:/data
+    security_opt:
+      - no-new-privileges:true
     environment:
-      SECRET_KEY_BASE: "${DOCUSEAL_SECRET_KEY_BASE}"
-      FORCE_SSL: "true"
-      SMTP_ADDRESS: "${SMTP_HOST}"
-      SMTP_PORT: "${SMTP_PORT}"
-      SMTP_USERNAME: "${SMTP_USER}"
-      SMTP_PASSWORD: "${SMTP_PASSWORD}"
-      SMTP_FROM: "${SMTP_FROM}"
-    networks:
-      - cdr-staging-net
-
-  cdr-staging-nc-db:
-    image: postgres@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf
-    container_name: cdr-staging-nc-db
-    restart: unless-stopped
+      CLAMAV_NO_MILTERD: "true"
+      CLAMD_CONF_StreamMaxLength: "60M"
+      CLAMD_CONF_MaxFileSize: "60M"
+      CLAMD_CONF_MaxScanSize: "120M"
     volumes:
-      - ./nextcloud/db:/var/lib/postgresql/data
-    environment:
-      POSTGRES_DB: nextcloud
-      POSTGRES_USER: nextcloud
-      POSTGRES_PASSWORD: "${NC_DB_PASS}"
+      - clamav-db:/var/lib/clamav
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U nextcloud"]
-      interval: 10s
-      timeout: 5s
-      retries: 5
+      test: ["CMD-SHELL", "clamdcheck.sh || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 10
+      start_period: 120s
     networks:
       - cdr-staging-net
 
-  cdr-staging-nc-redis:
-    image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
-    container_name: cdr-staging-nc-redis
-    restart: unless-stopped
-    command: ["redis-server", "--save", "", "--appendonly", "no"]
-    networks:
-      - cdr-staging-net
-
-  cdr-staging-nextcloud:
-    image: nextcloud@sha256:fb966733647ea03f0446b0c22eac9733c8eb616d37b960caca9d4c3010e14a08
-    container_name: cdr-staging-nextcloud
-    restart: unless-stopped
-    depends_on:
-      cdr-staging-nc-db:
-        condition: service_healthy
-      cdr-staging-nc-redis:
-        condition: service_started
-    ports:
-      - "127.0.0.1:5057:80"
-    volumes:
-      - ./nextcloud/html:/var/www/html
-    environment:
-      POSTGRES_HOST: cdr-staging-nc-db
-      POSTGRES_DB: nextcloud
-      POSTGRES_USER: nextcloud
-      POSTGRES_PASSWORD: "${NC_DB_PASS}"
-      REDIS_HOST: cdr-staging-nc-redis
-      NEXTCLOUD_ADMIN_USER: admin
-      NEXTCLOUD_ADMIN_PASSWORD: "${NC_ADMIN_PASS}"
-      NEXTCLOUD_TRUSTED_DOMAINS: "staging-vault.deroseattorneys.co.za localhost 127.0.0.1"
-      OVERWRITEPROTOCOL: https
-      OVERWRITEHOST: staging-vault.deroseattorneys.co.za
-      TRUSTED_PROXIES: "172.16.0.0/12 127.0.0.1"
-    networks:
-      - cdr-staging-net
+volumes:
+  clamav-db:
 
 networks:
   cdr-staging-net:

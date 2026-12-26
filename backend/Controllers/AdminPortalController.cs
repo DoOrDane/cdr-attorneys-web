@@ -1,7 +1,9 @@
+using System.Security.Cryptography;
 using CdrAttorneys.Api.Data;
 using CdrAttorneys.Api.Filters;
 using CdrAttorneys.Api.Models;
 using CdrAttorneys.Api.Services;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 
@@ -13,10 +15,11 @@ public class AdminPortalController(
     AppDbContext db,
     AuthService authService,
     VaultEncryptionService vault,
-    EmailService emailService,
-    IConfiguration config) : ControllerBase
+    ClamAvScannerService clamAv,
+    EmailService emailService) : ControllerBase
 {
-    private const long MaxDocSizeBytes = 15 * 1024 * 1024;
+    private const long MaxDocSizeBytes = 50 * 1024 * 1024;
+    private readonly PasswordHasher<VaultShareLink> _shareHasher = new();
     private static readonly HashSet<string> AllowedDocExtensions = new(StringComparer.OrdinalIgnoreCase)
     {
         ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".jpg", ".jpeg", ".png", ".webp", ".txt"
@@ -71,8 +74,9 @@ public class AdminPortalController(
 
     public record UpdateFicaRequest(string Status, string? Notes);
     public record ToggleVisibilityRequest(bool IsClientVisible);
-    public record CreateSignatureRequest(string Title, string? SigningUrl, string? ExternalProvider);
+    public record CreateSignatureRequest(string Title, int? SourceDocumentId, string? SigningUrl, string? ExternalProvider);
     public record UpdateSignatureRequest(string Status, string? SigningUrl);
+    public record CreateShareLinkRequest(string RecipientLabel, string Password, int ExpiresInHours = 72, int MaxDownloads = 5);
     public record PostMessageRequest(string Body);
     public record LedgerEntryRequest(string EntryType, string Description, decimal AmountZar, DateTime? EntryDate, string? Reference);
 
@@ -217,7 +221,9 @@ public class AdminPortalController(
         client.Phone = request.Phone?.Trim() ?? string.Empty;
         client.IdOrRegNumber = request.IdOrRegNumber?.Trim() ?? string.Empty;
         if (!string.IsNullOrWhiteSpace(request.ClientType)) client.ClientType = request.ClientType.Trim();
+        var wasActive = client.IsActive;
         client.IsActive = request.IsActive;
+        if (wasActive && !client.IsActive) client.TokenVersion++;
         client.NextcloudFolderUrl = request.NextcloudFolderUrl?.Trim() ?? string.Empty;
 
         await db.SaveChangesAsync();
@@ -251,6 +257,7 @@ public class AdminPortalController(
         client.PasswordHash = authService.HashClientPassword(client, tempPassword);
         client.MustChangePassword = true;
         client.IsActive = true;
+        client.TokenVersion++;
         await db.SaveChangesAsync();
 
         var portalUrl = $"{Request.Scheme}://{Request.Host}/portal";
@@ -497,19 +504,36 @@ public class AdminPortalController(
         int id,
         IFormFile? file,
         [FromForm] string? category,
+        [FromForm] string? folder,
         [FromForm] bool isClientVisible = true)
     {
         var matter = await db.LegalMatters.FindAsync(id);
         if (matter is null) return NotFound(new { message = "Matter not found." });
         if (file is null || file.Length == 0) return BadRequest(new { message = "Please select a file." });
-        if (file.Length > MaxDocSizeBytes) return BadRequest(new { message = "File must be 15 MB or smaller." });
+        if (file.Length > MaxDocSizeBytes) return BadRequest(new { message = "File must be 50 MB or smaller." });
 
         var ext = Path.GetExtension(file.FileName).ToLowerInvariant();
         if (!AllowedDocExtensions.Contains(ext))
             return BadRequest(new { message = "Allowed types: PDF, DOCX, DOC, XLSX, XLS, JPG, PNG, WebP, TXT." });
 
-        await using var stream = file.OpenReadStream();
-        var encrypted = await vault.EncryptAndSaveAsync(stream);
+        await using var ms = new MemoryStream();
+        await file.CopyToAsync(ms);
+        var rawBytes = ms.ToArray();
+
+        if (!FileValidationHelper.HasValidMagicBytes(rawBytes.AsSpan(0, Math.Min(16, rawBytes.Length)), ext))
+            return BadRequest(new { message = "File contents do not match the declared file type." });
+
+        var scan = await clamAv.ScanAsync(rawBytes);
+        if (scan.ScannerUnavailable)
+            return StatusCode(StatusCodes.Status503ServiceUnavailable, new { message = scan.ThreatName });
+        if (!scan.IsClean)
+        {
+            await WriteAuditAsync("MALWARE_UPLOAD_BLOCKED", "EncryptedDocument", id.ToString(), $"Blocked {file.FileName}: {scan.ThreatName}");
+            return BadRequest(new { message = $"Upload blocked by malware scanner ({scan.ThreatName})." });
+        }
+
+        ms.Position = 0;
+        var encrypted = await vault.EncryptAndSaveAsync(ms);
 
         var doc = new EncryptedDocument
         {
@@ -522,6 +546,7 @@ public class AdminPortalController(
             EncryptionNonceBase64 = encrypted.NonceBase64,
             EncryptionTagBase64 = encrypted.TagBase64,
             Category = string.IsNullOrWhiteSpace(category) ? "General" : category.Trim(),
+            Folder = string.IsNullOrWhiteSpace(folder) ? "General" : folder.Trim(),
             IsClientVisible = isClientVisible,
             UploadedByRole = "Attorney",
             UploadedByName = CurrentName,
@@ -530,7 +555,7 @@ public class AdminPortalController(
         matter.UpdatedAt = DateTime.UtcNow;
         db.EncryptedDocuments.Add(doc);
         await db.SaveChangesAsync();
-        await WriteAuditAsync("DOCUMENT_UPLOADED", "EncryptedDocument", doc.Id.ToString(), $"{matter.ReferenceNumber}: {doc.OriginalFileName} (AES-256-GCM, sha256={doc.Sha256Hash[..12]}...)");
+        await WriteAuditAsync("DOCUMENT_UPLOADED", "EncryptedDocument", doc.Id.ToString(), $"{matter.ReferenceNumber}: {doc.OriginalFileName} [{doc.Folder}] (AES-256-GCM, sha256={doc.Sha256Hash[..12]}...)");
 
         return Ok(new
         {
@@ -540,6 +565,7 @@ public class AdminPortalController(
             doc.SizeBytes,
             doc.Sha256Hash,
             doc.Category,
+            doc.Folder,
             doc.IsClientVisible,
             doc.UploadedByRole,
             doc.UploadedByName,
@@ -587,7 +613,87 @@ public class AdminPortalController(
         return NoContent();
     }
 
-    // ---- E-Signatures (DocuSeal) ----
+    // ---- External Share Links ----
+    [HttpGet("matters/{id:int}/share-links")]
+    [RequirePermission(Permissions.PortalRead)]
+    public async Task<IActionResult> ListShareLinks(int id)
+    {
+        var links = await db.VaultShareLinks
+            .AsNoTracking()
+            .Include(l => l.Document)
+            .Where(l => l.Document.MatterId == id)
+            .OrderByDescending(l => l.CreatedAtUtc)
+            .Select(l => new
+            {
+                l.Id,
+                l.DocumentId,
+                FileName = l.Document.OriginalFileName,
+                l.Token,
+                ShareUrl = $"/shared/{l.Token}",
+                l.RecipientLabel,
+                l.ExpiresAtUtc,
+                l.MaxDownloads,
+                l.DownloadCount,
+                l.IsRevoked,
+                l.CreatedAtUtc
+            })
+            .ToListAsync();
+        return Ok(links);
+    }
+
+    [HttpPost("documents/{docId:int}/share-links")]
+    [RequirePermission(Permissions.PortalUpdate)]
+    public async Task<IActionResult> CreateShareLink(int docId, [FromBody] CreateShareLinkRequest request)
+    {
+        var doc = await db.EncryptedDocuments.FindAsync(docId);
+        if (doc is null) return NotFound(new { message = "Document not found." });
+        if (string.IsNullOrWhiteSpace(request.Password) || request.Password.Length < 8)
+            return BadRequest(new { message = "Share password must be at least 8 characters." });
+
+        var tokenBytes = RandomNumberGenerator.GetBytes(24);
+        var token = Convert.ToBase64String(tokenBytes).TrimEnd('=').Replace('+', '-').Replace('/', '_');
+        var link = new VaultShareLink
+        {
+            DocumentId = docId,
+            Token = token,
+            RecipientLabel = string.IsNullOrWhiteSpace(request.RecipientLabel) ? "External Recipient" : request.RecipientLabel.Trim(),
+            ExpiresAtUtc = DateTime.UtcNow.AddHours(Math.Clamp(request.ExpiresInHours, 1, 720)),
+            MaxDownloads = Math.Clamp(request.MaxDownloads, 1, 50),
+            CreatedByEmail = CurrentEmail,
+            CreatedAtUtc = DateTime.UtcNow
+        };
+        link.PasswordHash = _shareHasher.HashPassword(link, request.Password);
+
+        db.VaultShareLinks.Add(link);
+        await db.SaveChangesAsync();
+        await WriteAuditAsync("SHARE_LINK_CREATED", "VaultShareLink", link.Id.ToString(), $"Shared {doc.OriginalFileName} with {link.RecipientLabel} (expires {link.ExpiresAtUtc:u})");
+
+        var shareUrl = $"{Request.Scheme}://{Request.Host}/shared/{link.Token}";
+        return Ok(new
+        {
+            link.Id,
+            link.DocumentId,
+            link.Token,
+            shareUrl,
+            link.RecipientLabel,
+            link.ExpiresAtUtc,
+            link.MaxDownloads
+        });
+    }
+
+    [HttpDelete("share-links/{linkId:int}")]
+    [RequirePermission(Permissions.PortalUpdate)]
+    public async Task<IActionResult> RevokeShareLink(int linkId)
+    {
+        var link = await db.VaultShareLinks.FindAsync(linkId);
+        if (link is null) return NotFound(new { message = "Share link not found." });
+        link.IsRevoked = true;
+        await db.SaveChangesAsync();
+        await WriteAuditAsync("SHARE_LINK_REVOKED", "VaultShareLink", linkId.ToString(), $"Revoked external link for {link.RecipientLabel}");
+        return NoContent();
+    }
+
+    // ---- E-Signatures (Native Groundwork E-Sign / ECTA) ----
     [HttpPost("matters/{id:int}/signatures")]
     [RequirePermission(Permissions.PortalUpdate)]
     public async Task<IActionResult> AddSignatureRequest(int id, [FromBody] CreateSignatureRequest request)
@@ -596,22 +702,32 @@ public class AdminPortalController(
         if (matter is null) return NotFound(new { message = "Matter not found." });
         if (string.IsNullOrWhiteSpace(request.Title)) return BadRequest(new { message = "Title is required." });
 
-        var defaultSignUrl = config["Portal:DocuSealUrl"] ?? "https://staging-sign.deroseattorneys.co.za";
+        EncryptedDocument? sourceDoc = null;
+        if (request.SourceDocumentId.HasValue)
+        {
+            sourceDoc = await db.EncryptedDocuments.FirstOrDefaultAsync(d => d.Id == request.SourceDocumentId.Value && d.MatterId == id);
+            if (sourceDoc is null) return BadRequest(new { message = "Selected source PDF was not found in this matter." });
+            if (!sourceDoc.OriginalFileName.EndsWith(".pdf", StringComparison.OrdinalIgnoreCase))
+                return BadRequest(new { message = "Only PDF documents can be sent for native e-signature." });
+            sourceDoc.IsClientVisible = true;
+        }
+
         var sig = new SignatureRequest
         {
             MatterId = id,
             Title = request.Title.Trim(),
             Status = "Pending",
-            SigningUrl = string.IsNullOrWhiteSpace(request.SigningUrl) ? defaultSignUrl : request.SigningUrl.Trim(),
-            ExternalProvider = string.IsNullOrWhiteSpace(request.ExternalProvider) ? "DocuSeal" : request.ExternalProvider.Trim(),
+            SourceDocumentId = sourceDoc?.Id,
+            SigningUrl = request.SigningUrl?.Trim() ?? string.Empty,
+            ExternalProvider = "Groundwork E-Sign (ECTA)",
             RequestedByEmail = CurrentEmail,
             RequestedAt = DateTime.UtcNow
         };
         matter.UpdatedAt = DateTime.UtcNow;
         db.SignatureRequests.Add(sig);
         await db.SaveChangesAsync();
-        await WriteAuditAsync("SIGNATURE_REQUESTED", "SignatureRequest", sig.Id.ToString(), $"{matter.ReferenceNumber}: {sig.Title}");
-        return Ok(new { sig.Id, sig.Title, sig.Status, sig.SigningUrl, sig.ExternalProvider, sig.RequestedByEmail, sig.RequestedAt, sig.SignedAt });
+        await WriteAuditAsync("SIGNATURE_REQUESTED", "SignatureRequest", sig.Id.ToString(), $"{matter.ReferenceNumber}: {sig.Title} (sourceDocId={sig.SourceDocumentId})");
+        return Ok(new { sig.Id, sig.Title, sig.Status, sig.SourceDocumentId, sig.SignedDocumentId, sig.VerificationCode, sig.ExternalProvider, sig.RequestedByEmail, sig.RequestedAt, sig.SignedAt });
     }
 
     [HttpPut("signatures/{sigId:int}")]
@@ -746,10 +862,10 @@ public class AdminPortalController(
                 .Select(x => new { x.Id, x.RequirementName, x.Status, x.Notes, x.LinkedDocumentId, x.UpdatedAt }),
             Documents = matter.Documents
                 .OrderByDescending(x => x.UploadedAt)
-                .Select(x => new { x.Id, x.OriginalFileName, x.ContentType, x.SizeBytes, x.Sha256Hash, x.Category, x.IsClientVisible, x.UploadedByRole, x.UploadedByName, x.UploadedAt }),
+                .Select(x => new { x.Id, x.OriginalFileName, x.ContentType, x.SizeBytes, x.Sha256Hash, x.Category, x.Folder, x.IsClientVisible, x.UploadedByRole, x.UploadedByName, x.UploadedAt }),
             Signatures = matter.Signatures
                 .OrderByDescending(x => x.RequestedAt)
-                .Select(x => new { x.Id, x.Title, x.Status, x.SigningUrl, x.ExternalProvider, x.RequestedByEmail, x.RequestedAt, x.SignedAt }),
+                .Select(x => new { x.Id, x.Title, x.Status, x.SigningUrl, x.ExternalProvider, x.SourceDocumentId, x.SignedDocumentId, x.VerificationCode, x.SignerIp, x.RequestedByEmail, x.RequestedAt, x.SignedAt }),
             Messages = matter.Messages
                 .OrderBy(x => x.CreatedAt)
                 .Select(x => new { x.Id, x.SenderRole, x.SenderName, x.Body, x.CreatedAt }),

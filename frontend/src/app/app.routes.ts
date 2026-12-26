@@ -49,6 +49,7 @@ export const routes: Routes = [
     title: 'South African Lawyers for Clients in Manchester | De Rose Attorneys Inc.',
   },
   { path: 'portal', loadComponent: () => import('./pages/portal/portal').then((m) => m.PortalComponent), title: 'Client Portal | De Rose Attorneys Inc.' },
+  { path: 'shared/:token', loadComponent: () => import('./pages/shared-download/shared-download').then((m) => m.SharedDownloadComponent), title: 'Secure Document Download | De Rose Attorneys Inc.' },
   { path: 'admin', loadComponent: () => import('./pages/admin/admin').then((m) => m.AdminComponent), title: 'Admin | De Rose Attorneys Inc.' },
   { path: '**', component: NotFoundComponent, title: 'Page Not Found | De Rose Attorneys Inc.' },
 ];

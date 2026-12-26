@@ -661,6 +661,36 @@
   align-items: center;
 }
 
+.adm-subtabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.adm-subtabs button {
+  background: var(--adm-surface);
+  color: var(--adm-muted);
+  border: 1px solid var(--adm-border);
+  border-radius: 4px;
+  padding: 8px 14px;
+  font-family: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.adm-subtabs button:hover {
+  border-color: var(--adm-accent);
+  color: var(--adm-text);
+}
+
+.adm-subtabs button.active {
+  background: var(--adm-accent);
+  color: #0b0c0e;
+  border-color: var(--adm-accent);
+}
+
 .adm-cred-banner {
   border-color: var(--adm-accent);
   display: flex;
