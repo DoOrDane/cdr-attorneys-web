@@ -14,13 +14,13 @@ import { ThemeService } from './services/theme.service';
   template: `
     <div class="app-shell">
       <a class="skip-link" href="#main-content">Skip to main content</a>
-      @if (!isAdminRoute()) {
+      @if (!isAppChromeHidden()) {
         <app-header />
       }
       <main id="main-content" class="main-content" tabindex="-1">
         <router-outlet />
       </main>
-      @if (!isAdminRoute()) {
+      @if (!isAppChromeHidden()) {
         <app-footer />
         <app-mobile-bar />
         <app-cookie-consent />
@@ -44,14 +44,18 @@ export class App implements OnInit {
   private readonly router = inject(Router);
   private readonly api = inject(ApiService);
   private readonly theme = inject(ThemeService);
-  readonly isAdminRoute = signal(this.router.url.startsWith('/admin'));
+  readonly isAppChromeHidden = signal(this.isHiddenPath(this.router.url));
 
   constructor() {
     this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
       .subscribe((e) => {
-        this.isAdminRoute.set(e.urlAfterRedirects.startsWith('/admin'));
+        this.isAppChromeHidden.set(this.isHiddenPath(e.urlAfterRedirects));
       });
+  }
+
+  private isHiddenPath(url: string): boolean {
+    return url.startsWith('/admin') || url.startsWith('/portal');
   }
 
   ngOnInit(): void {

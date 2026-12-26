@@ -6,8 +6,6 @@ import { NotFoundComponent } from './pages/not-found/not-found';
 import { ResourcesComponent } from './pages/resources/resources';
 import { ArticleDetailComponent } from './pages/article-detail/article-detail';
 import { ContactComponent } from './pages/contact/contact';
-import { AdminComponent } from './pages/admin/admin';
-import { PrivacyComponent } from './pages/privacy/privacy';
 import { SaLawAbroadComponent } from './pages/sa-law-abroad/sa-law-abroad';
 import { FounderComponent } from './pages/founder/founder';
 
@@ -19,7 +17,7 @@ export const routes: Routes = [
   { path: 'resources', component: ResourcesComponent, title: 'Resources | De Rose Attorneys Inc.' },
   { path: 'resources/:slug', component: ArticleDetailComponent, title: 'Article | De Rose Attorneys Inc.' },
   { path: 'contact', component: ContactComponent, title: 'Contact | De Rose Attorneys Inc.' },
-  { path: 'privacy', component: PrivacyComponent, title: 'Privacy, POPIA & UK GDPR Notice | De Rose Attorneys Inc.' },
+  { path: 'privacy', loadComponent: () => import('./pages/privacy/privacy').then((m) => m.PrivacyComponent), title: 'Privacy, POPIA & UK GDPR Notice | De Rose Attorneys Inc.' },
   {
     path: 'south-african-lawyers-sandton',
     component: SaLawAbroadComponent,
@@ -50,6 +48,7 @@ export const routes: Routes = [
     data: { region: 'Manchester', path: '/south-african-lawyers-manchester' },
     title: 'South African Lawyers for Clients in Manchester | De Rose Attorneys Inc.',
   },
-  { path: 'admin', component: AdminComponent, title: 'Admin | De Rose Attorneys Inc.' },
+  { path: 'portal', loadComponent: () => import('./pages/portal/portal').then((m) => m.PortalComponent), title: 'Client Portal | De Rose Attorneys Inc.' },
+  { path: 'admin', loadComponent: () => import('./pages/admin/admin').then((m) => m.AdminComponent), title: 'Admin | De Rose Attorneys Inc.' },
   { path: '**', component: NotFoundComponent, title: 'Page Not Found | De Rose Attorneys Inc.' },
 ];

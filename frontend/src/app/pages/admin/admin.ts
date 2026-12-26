@@ -1,26 +1,32 @@
 import { Component, OnInit, computed, inject, signal } from '@angular/core';
-import { DatePipe } from '@angular/common';
+import { DatePipe, DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
   AdminApiService,
   AdminGroupRecord,
+  AdminPortalClient,
+  AdminPortalMatterDetail,
+  AdminPortalMatterSummary,
   AdminRoleRecord,
   AdminUserRecord,
+  BenchmarkRunItem,
   MediaFileItem,
+  PortalAuditLogItem,
   SiteContentItem,
 } from '../../services/admin-api.service';
 import { ApiService, ArticleDetail, PracticeArea } from '../../services/api.service';
 import { SeoService } from '../../services/seo.service';
 import { ThemeService } from '../../services/theme.service';
 
-type AdminTab = 'overview' | 'blog' | 'content' | 'media' | 'users';
+type AdminTab = 'overview' | 'blog' | 'content' | 'media' | 'portal' | 'benchmarks' | 'users';
+type PortalSubTab = 'matters' | 'clients' | 'audit';
 type UsersSubTab = 'users' | 'groups' | 'roles';
 type AuthView = 'login' | 'forgot' | 'reset';
 
 @Component({
   selector: 'app-admin',
-  imports: [FormsModule, RouterLink, DatePipe],
+  imports: [FormsModule, RouterLink, DatePipe, DecimalPipe],
   templateUrl: './admin.html',
   styleUrl: './admin.css',
 })
@@ -34,6 +40,7 @@ export class AdminComponent implements OnInit {
   readonly authView = signal<AuthView>('login');
   readonly activeTab = signal<AdminTab>('overview');
   readonly usersSubTab = signal<UsersSubTab>('users');
+  readonly portalSubTab = signal<PortalSubTab>('matters');
 
   readonly toast = signal<{ type: 'success' | 'error'; text: string } | null>(null);
   readonly busy = signal(false);
@@ -54,6 +61,26 @@ export class AdminComponent implements OnInit {
   readonly mediaFiles = signal<MediaFileItem[]>([]);
   readonly uploadingMedia = signal(false);
   readonly copiedMediaUrl = signal<string | null>(null);
+  readonly portalClients = signal<AdminPortalClient[]>([]);
+  readonly portalMatters = signal<AdminPortalMatterSummary[]>([]);
+  readonly selectedPortalMatter = signal<AdminPortalMatterDetail | null>(null);
+  readonly portalAuditLogs = signal<PortalAuditLogItem[]>([]);
+  readonly benchmarkRuns = signal<BenchmarkRunItem[]>([]);
+  readonly issuedCredentials = signal<{ fullName: string; email: string; temporaryPassword: string; portalUrl: string } | null>(null);
+  readonly showNewClientForm = signal(false);
+  readonly showNewMatterForm = signal(false);
+
+  // Portal attorney workbench forms
+  newClient = { fullName: '', companyName: '', email: '', phone: '', idOrRegNumber: '', clientType: 'Individual', nextcloudFolderUrl: '', sendEmail: false };
+  newMatter = { clientId: 0, title: '', practiceArea: 'Corporate & Commercial Law', status: 'Onboarding & FICA', progressPercent: 15, leadAttorney: 'Chad De Rose', summary: '', nextMilestoneTitle: '' };
+  matterEdit = { title: '', practiceArea: '', status: 'Active', progressPercent: 25, leadAttorney: 'Chad De Rose', summary: '', nextMilestoneTitle: '' };
+  newMilestone = { title: '', description: '', isCompleted: false, isClientVisible: true };
+  newDocCategory = 'Legal Document';
+  newDocVisible = true;
+  newSig = { title: '', signingUrl: '' };
+  newAttorneyMsg = '';
+  newLedger = { entryType: 'RetainerDeposit', description: '', amountZar: 0, reference: '' };
+
   readonly users = signal<AdminUserRecord[]>([]);
   readonly roles = signal<AdminRoleRecord[]>([]);
   readonly groups = signal<AdminGroupRecord[]>([]);
@@ -111,6 +138,7 @@ export class AdminComponent implements OnInit {
   readonly permissionMatrix = [
     { scope: 'blog', label: 'Blog & Resources' },
     { scope: 'content', label: 'Website Copy & Areas' },
+    { scope: 'portal', label: 'Client Portal & Vault' },
     { scope: 'users', label: 'Users, Groups & Roles' },
   ];
   readonly crudActions = ['read', 'create', 'update', 'delete'] as const;
@@ -243,6 +271,12 @@ export class AdminComponent implements OnInit {
     this.siteContents.set([]);
     this.practiceAreas.set([]);
     this.mediaFiles.set([]);
+    this.portalClients.set([]);
+    this.portalMatters.set([]);
+    this.selectedPortalMatter.set(null);
+    this.portalAuditLogs.set([]);
+    this.benchmarkRuns.set([]);
+    this.issuedCredentials.set(null);
     this.users.set([]);
     this.roles.set([]);
     this.groups.set([]);
@@ -278,6 +312,35 @@ export class AdminComponent implements OnInit {
       });
       this.adminApi.getMedia().subscribe({
         next: (list) => this.mediaFiles.set(list),
+        error: () => {},
+      });
+      this.adminApi.getBenchmarks().subscribe({
+        next: (list) => this.benchmarkRuns.set(list),
+        error: () => {},
+      });
+    }
+    if (this.can('portal:read')) {
+      this.adminApi.getPortalClients().subscribe({
+        next: (list) => {
+          this.portalClients.set(list);
+          if (list.length > 0 && !this.newMatter.clientId) this.newMatter.clientId = list[0].id;
+        },
+        error: () => {},
+      });
+      this.adminApi.getPortalMatters().subscribe({
+        next: (list) => {
+          this.portalMatters.set(list);
+          const curId = this.selectedPortalMatter()?.id;
+          if (curId && list.some((m) => m.id === curId)) {
+            this.selectPortalMatter(curId);
+          } else if (list.length > 0) {
+            this.selectPortalMatter(list[0].id);
+          }
+        },
+        error: () => {},
+      });
+      this.adminApi.getPortalAuditLogs().subscribe({
+        next: (list) => this.portalAuditLogs.set(list),
         error: () => {},
       });
     }
@@ -513,6 +576,256 @@ export class AdminComponent implements OnInit {
   formatFileSize(bytes: number): string {
     if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
     return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+  }
+
+  // ---- Client Portal (Attorney Workbench) ----
+  submitNewClient(): void {
+    this.adminApi.createPortalClient(this.newClient).subscribe({
+      next: (res) => {
+        this.issuedCredentials.set({
+          fullName: res.client.fullName,
+          email: res.client.email,
+          temporaryPassword: res.temporaryPassword,
+          portalUrl: res.portalUrl,
+        });
+        this.newClient = { fullName: '', companyName: '', email: '', phone: '', idOrRegNumber: '', clientType: 'Individual', nextcloudFolderUrl: '', sendEmail: false };
+        this.showNewClientForm.set(false);
+        this.newMatter.clientId = res.client.id;
+        this.loadPermittedData();
+        this.notify('success', `Client "${res.client.fullName}" created. Share the one-time credentials shown above.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to create client.')),
+    });
+  }
+
+  reissueCredentials(client: AdminPortalClient): void {
+    if (!confirm(`Generate a new temporary password for ${client.email}? Their current password will stop working.`)) return;
+    this.adminApi.issuePortalCredentials(client.id).subscribe({
+      next: (res) => {
+        this.issuedCredentials.set({
+          fullName: res.fullName,
+          email: res.email,
+          temporaryPassword: res.temporaryPassword,
+          portalUrl: res.portalUrl,
+        });
+        this.loadPermittedData();
+        this.notify('success', 'New temporary credentials issued.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to issue credentials.')),
+    });
+  }
+
+  toggleClientActive(client: AdminPortalClient): void {
+    this.adminApi.updatePortalClient(client.id, { ...client, isActive: !client.isActive }).subscribe({
+      next: () => {
+        this.loadPermittedData();
+        this.notify('success', client.isActive ? 'Client suspended.' : 'Client reactivated.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update client.')),
+    });
+  }
+
+  copyCredentialsText(cred: { fullName: string; email: string; temporaryPassword: string; portalUrl: string }): void {
+    const text = `De Rose Attorneys Inc. — Client Portal Access\nPortal: ${cred.portalUrl}\nEmail: ${cred.email}\nTemporary Password: ${cred.temporaryPassword}\n(You will be prompted to set a private password on first login.)`;
+    this.copyMediaLink(text);
+  }
+
+  selectPortalMatter(id: number): void {
+    this.adminApi.getPortalMatter(id).subscribe({
+      next: (m) => {
+        this.selectedPortalMatter.set(m);
+        this.matterEdit = {
+          title: m.title,
+          practiceArea: m.practiceArea,
+          status: m.status,
+          progressPercent: m.progressPercent,
+          leadAttorney: m.leadAttorney,
+          summary: m.summary,
+          nextMilestoneTitle: m.nextMilestoneTitle,
+        };
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Could not load matter.')),
+    });
+  }
+
+  submitNewMatter(): void {
+    if (!this.newMatter.clientId || !this.newMatter.title.trim()) {
+      this.notify('error', 'Select a client and enter a matter title.');
+      return;
+    }
+    this.adminApi.createPortalMatter(this.newMatter).subscribe({
+      next: (created) => {
+        this.showNewMatterForm.set(false);
+        this.newMatter.title = '';
+        this.newMatter.summary = '';
+        this.newMatter.nextMilestoneTitle = '';
+        this.selectedPortalMatter.set(created);
+        this.loadPermittedData();
+        this.notify('success', `Matter ${created.referenceNumber} opened.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to open matter.')),
+    });
+  }
+
+  saveMatterDetails(): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.updatePortalMatter(m.id, this.matterEdit).subscribe({
+      next: () => {
+        this.loadPermittedData();
+        this.notify('success', `Saved ${m.referenceNumber}.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to save matter.')),
+    });
+  }
+
+  submitNewMilestone(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.newMilestone.title.trim()) return;
+    this.adminApi.addPortalMilestone(m.id, this.newMilestone).subscribe({
+      next: () => {
+        this.newMilestone = { title: '', description: '', isCompleted: false, isClientVisible: true };
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Milestone added.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to add milestone.')),
+    });
+  }
+
+  deleteMilestone(id: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.deletePortalMilestone(id).subscribe({
+      next: () => this.selectPortalMatter(m.id),
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to delete milestone.')),
+    });
+  }
+
+  updateFicaStatus(ficaId: number, status: string, notes: string): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.updatePortalFica(ficaId, status, notes).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.notify('success', `FICA item updated to ${status}.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update FICA item.')),
+    });
+  }
+
+  onPortalDocSelected(event: Event): void {
+    const m = this.selectedPortalMatter();
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!m || !file) return;
+    this.adminApi.uploadPortalDocument(m.id, file, this.newDocCategory, this.newDocVisible).subscribe({
+      next: () => {
+        input.value = '';
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Document encrypted (AES-256-GCM) and uploaded.');
+      },
+      error: (err) => {
+        input.value = '';
+        this.notify('error', this.extractError(err, 'Failed to upload document.'));
+      },
+    });
+  }
+
+  toggleDocVis(docId: number, isClientVisible: boolean): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.togglePortalDocumentVisibility(docId, isClientVisible).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.notify('success', isClientVisible ? 'Document shared with client.' : 'Document marked internal only.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update visibility.')),
+    });
+  }
+
+  downloadPortalDoc(docId: number, fileName: string): void {
+    this.adminApi.downloadPortalDocument(docId).subscribe({
+      next: (blob) => {
+        const url = URL.createObjectURL(blob);
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = fileName;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        URL.revokeObjectURL(url);
+      },
+      error: () => this.notify('error', 'Failed to decrypt/download document.'),
+    });
+  }
+
+  deletePortalDoc(docId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !confirm('Permanently delete this encrypted document?')) return;
+    this.adminApi.deletePortalDocument(docId).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Encrypted document deleted.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to delete document.')),
+    });
+  }
+
+  submitNewSignature(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.newSig.title.trim()) return;
+    this.adminApi.addPortalSignature(m.id, this.newSig.title, this.newSig.signingUrl).subscribe({
+      next: () => {
+        this.newSig = { title: '', signingUrl: '' };
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'E-signature request added.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to create signature request.')),
+    });
+  }
+
+  setSignatureStatus(sigId: number, status: string): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.updatePortalSignature(sigId, status).subscribe({
+      next: () => this.selectPortalMatter(m.id),
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update signature.')),
+    });
+  }
+
+  submitAttorneyMessage(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.newAttorneyMsg.trim()) return;
+    this.adminApi.sendPortalMessage(m.id, this.newAttorneyMsg).subscribe({
+      next: () => {
+        this.newAttorneyMsg = '';
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Reply sent to client.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to send message.')),
+    });
+  }
+
+  submitLedgerEntry(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.newLedger.description.trim() || this.newLedger.amountZar <= 0) return;
+    this.adminApi.addPortalLedgerEntry(m.id, this.newLedger).subscribe({
+      next: () => {
+        this.newLedger = { entryType: 'RetainerDeposit', description: '', amountZar: 0, reference: '' };
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Ledger entry added.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to add ledger entry.')),
+    });
+  }
+
+  deleteLedgerEntry(entryId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.deletePortalLedgerEntry(entryId).subscribe({
+      next: () => this.selectPortalMatter(m.id),
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to delete entry.')),
+    });
   }
 
   // ---- Users CRUD ----

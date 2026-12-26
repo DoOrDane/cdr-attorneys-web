@@ -6,7 +6,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace CdrAttorneys.Api.Middleware;
 
-public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment env)
+public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment env, IConfiguration config)
 {
     private const string CanonicalOrigin = "https://deroseattorneys.co.za";
 
@@ -84,6 +84,12 @@ public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment 
                 "Internal administration portal for De Rose Attorneys Inc.",
                 "De Rose Attorneys Inc. Administration",
                 "Internal content and RBAC administration."
+            ),
+            ["/portal"] = (
+                "Client Portal | De Rose Attorneys Inc.",
+                "Encrypted private client portal for De Rose Attorneys Inc. clients.",
+                "De Rose Attorneys Inc. Client Portal",
+                "Private encrypted matter workspace."
             )
         };
 
@@ -115,7 +121,8 @@ public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment 
         if (StaticRoutes.TryGetValue(normalized, out var meta))
         {
             (title, description, h1, lead) = meta;
-            if (normalized.Equals("/admin", StringComparison.OrdinalIgnoreCase))
+            if (normalized.Equals("/admin", StringComparison.OrdinalIgnoreCase) ||
+                normalized.Equals("/portal", StringComparison.OrdinalIgnoreCase))
             {
                 robots = "noindex, nofollow";
             }
@@ -193,6 +200,11 @@ public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment 
             context.Response.ContentType = "text/html; charset=utf-8";
             await context.Response.WriteAsync(BuildNotFoundHtml(normalized));
             return;
+        }
+
+        if (config.GetValue<bool>("Staging:NoIndex"))
+        {
+            robots = "noindex, nofollow";
         }
 
         if (robots.StartsWith("noindex", StringComparison.OrdinalIgnoreCase))

@@ -11,6 +11,7 @@ namespace CdrAttorneys.Api.Services;
 public class AuthService(IConfiguration config)
 {
     private readonly PasswordHasher<User> _hasher = new();
+    private readonly PasswordHasher<PortalClient> _clientHasher = new();
     private readonly byte[] _secretKey = Encoding.UTF8.GetBytes(
         config["Auth:Secret"] ?? "CDR-Attorneys-Local-Dev-Signing-Key-2026-GroundworkWebCompany-!@#");
 
@@ -21,6 +22,65 @@ public class AuthService(IConfiguration config)
     {
         var result = _hasher.VerifyHashedPassword(user, user.PasswordHash, password);
         return result is PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded;
+    }
+
+    public string HashClientPassword(PortalClient client, string password) =>
+        _clientHasher.HashPassword(client, password);
+
+    public bool VerifyClientPassword(PortalClient client, string password)
+    {
+        var result = _clientHasher.VerifyHashedPassword(client, client.PasswordHash, password);
+        return result is PasswordVerificationResult.Success or PasswordVerificationResult.SuccessRehashNeeded;
+    }
+
+    public static string GenerateTemporaryPassword()
+    {
+        const string chars = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+        var bytes = RandomNumberGenerator.GetBytes(10);
+        var suffix = new char[10];
+        for (int i = 0; i < 10; i++) suffix[i] = chars[bytes[i] % chars.Length];
+        return $"DeRose-{new string(suffix)}!";
+    }
+
+    public string CreateClientToken(PortalClient client)
+    {
+        var payload = new ClientTokenPayload(
+            client.Id,
+            client.Email,
+            "portal-client",
+            DateTimeOffset.UtcNow.AddHours(12).ToUnixTimeSeconds());
+
+        var payloadJson = JsonSerializer.Serialize(payload);
+        var payloadB64 = Base64UrlEncode(Encoding.UTF8.GetBytes(payloadJson));
+        var sigB64 = Base64UrlEncode(ComputeHmac($"portal-client:{payloadB64}"));
+        return $"cp.{payloadB64}.{sigB64}";
+    }
+
+    public ClientTokenPayload? ValidateClientToken(string token)
+    {
+        var parts = token.Split('.');
+        if (parts.Length != 3 || parts[0] != "cp") return null;
+
+        var expectedSig = Base64UrlEncode(ComputeHmac($"portal-client:{parts[1]}"));
+        if (!CryptographicOperations.FixedTimeEquals(
+                Encoding.UTF8.GetBytes(parts[2]),
+                Encoding.UTF8.GetBytes(expectedSig)))
+        {
+            return null;
+        }
+
+        try
+        {
+            var json = Encoding.UTF8.GetString(Base64UrlDecode(parts[1]));
+            var payload = JsonSerializer.Deserialize<ClientTokenPayload>(json);
+            if (payload is null || payload.Scope != "portal-client") return null;
+            if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > payload.Exp) return null;
+            return payload;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     public string CreateToken(User user)
@@ -122,6 +182,7 @@ public class AuthService(IConfiguration config)
 }
 
 public record TokenPayload(int UserId, string Email, long Exp);
+public record ClientTokenPayload(int ClientId, string Email, string Scope, long Exp);
 public record RoleSummaryDto(int Id, string Name);
 public record GroupSummaryDto(int Id, string Name);
 public record UserAuthContext(

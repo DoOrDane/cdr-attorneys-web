@@ -353,9 +353,21 @@ public static class DbInitializer
                 new Role
                 {
                     Name = "Super Admin",
-                    Description = "Full access to all blog, website copy, and user/RBAC management.",
+                    Description = "Full access to all blog, website copy, client portal, and user/RBAC management.",
                     IsSystem = true,
                     Permissions = [.. Permissions.All]
+                },
+                new Role
+                {
+                    Name = "Attorney",
+                    Description = "Can manage client portal matters, credentials, documents, e-signatures, blog, and website copy.",
+                    IsSystem = false,
+                    Permissions =
+                    [
+                        Permissions.PortalRead, Permissions.PortalCreate, Permissions.PortalUpdate, Permissions.PortalDelete,
+                        Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate,
+                        Permissions.ContentRead, Permissions.ContentUpdate
+                    ]
                 },
                 new Role
                 {
@@ -380,6 +392,31 @@ public static class DbInitializer
                 }
             );
             await db.SaveChangesAsync();
+        }
+        else
+        {
+            var superAdmin = await db.Roles.FirstOrDefaultAsync(r => r.Name == "Super Admin");
+            if (superAdmin is not null && Permissions.All.Any(p => !superAdmin.Permissions.Contains(p)))
+            {
+                superAdmin.Permissions = [.. Permissions.All];
+                await db.SaveChangesAsync();
+            }
+            if (!await db.Roles.AnyAsync(r => r.Name == "Attorney"))
+            {
+                db.Roles.Add(new Role
+                {
+                    Name = "Attorney",
+                    Description = "Can manage client portal matters, credentials, documents, e-signatures, blog, and website copy.",
+                    IsSystem = false,
+                    Permissions =
+                    [
+                        Permissions.PortalRead, Permissions.PortalCreate, Permissions.PortalUpdate, Permissions.PortalDelete,
+                        Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate,
+                        Permissions.ContentRead, Permissions.ContentUpdate
+                    ]
+                });
+                await db.SaveChangesAsync();
+            }
         }
 
         if (!await db.Users.AnyAsync(u => u.Email == "dane@groundworkwebcompany.com"))

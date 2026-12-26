@@ -25,6 +25,7 @@ import { ApiService } from '../../services/api.service';
             <li><a routerLink="/practice-areas">Practice Areas</a></li>
             <li><a routerLink="/founder">Founder</a></li>
             <li><a routerLink="/contact">Contact</a></li>
+            <li><a routerLink="/portal">Client Portal</a></li>
             <li><a routerLink="/privacy">Privacy, POPIA &amp; GDPR</a></li>
           </ul>
         </div>

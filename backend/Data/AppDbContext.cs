@@ -19,6 +19,17 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<GroupRole> GroupRoles => Set<GroupRole>();
     public DbSet<SiteContent> SiteContents => Set<SiteContent>();
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
+    public DbSet<PortalClient> PortalClients => Set<PortalClient>();
+    public DbSet<LegalMatter> LegalMatters => Set<LegalMatter>();
+    public DbSet<MatterMilestone> MatterMilestones => Set<MatterMilestone>();
+    public DbSet<MatterFicaItem> MatterFicaItems => Set<MatterFicaItem>();
+    public DbSet<EncryptedDocument> EncryptedDocuments => Set<EncryptedDocument>();
+    public DbSet<SignatureRequest> SignatureRequests => Set<SignatureRequest>();
+    public DbSet<MatterMessage> MatterMessages => Set<MatterMessage>();
+    public DbSet<MatterLedgerEntry> MatterLedgerEntries => Set<MatterLedgerEntry>();
+    public DbSet<PortalAuditLog> PortalAuditLogs => Set<PortalAuditLog>();
+    public DbSet<BenchmarkRun> BenchmarkRuns => Set<BenchmarkRun>();
+    public DbSet<BenchmarkMetric> BenchmarkMetrics => Set<BenchmarkMetric>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -116,6 +127,56 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
         modelBuilder.Entity<SiteContent>(entity =>
         {
             entity.HasIndex(e => e.Key).IsUnique();
+        });
+
+        modelBuilder.Entity<PortalClient>(entity =>
+        {
+            entity.HasIndex(e => e.Email).IsUnique();
+        });
+
+        modelBuilder.Entity<LegalMatter>(entity =>
+        {
+            entity.HasIndex(e => e.ReferenceNumber).IsUnique();
+            entity.HasOne(m => m.Client)
+                .WithMany(c => c.Matters)
+                .HasForeignKey(m => m.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MatterMilestone>(entity =>
+        {
+            entity.HasOne(x => x.Matter).WithMany(m => m.Milestones).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MatterFicaItem>(entity =>
+        {
+            entity.HasOne(x => x.Matter).WithMany(m => m.FicaItems).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<EncryptedDocument>(entity =>
+        {
+            entity.HasOne(x => x.Matter).WithMany(m => m.Documents).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<SignatureRequest>(entity =>
+        {
+            entity.HasOne(x => x.Matter).WithMany(m => m.Signatures).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MatterMessage>(entity =>
+        {
+            entity.HasOne(x => x.Matter).WithMany(m => m.Messages).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<MatterLedgerEntry>(entity =>
+        {
+            entity.HasOne(x => x.Matter).WithMany(m => m.LedgerEntries).HasForeignKey(x => x.MatterId).OnDelete(DeleteBehavior.Cascade);
+            entity.Property(x => x.AmountZar).HasConversion<double>();
+        });
+
+        modelBuilder.Entity<BenchmarkMetric>(entity =>
+        {
+            entity.HasOne(x => x.Run).WithMany(r => r.Metrics).HasForeignKey(x => x.RunId).OnDelete(DeleteBehavior.Cascade);
         });
     }
 }

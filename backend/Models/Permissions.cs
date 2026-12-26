@@ -17,10 +17,16 @@ public static class Permissions
     public const string UsersUpdate = "users:update";
     public const string UsersDelete = "users:delete";
 
+    public const string PortalRead = "portal:read";
+    public const string PortalCreate = "portal:create";
+    public const string PortalUpdate = "portal:update";
+    public const string PortalDelete = "portal:delete";
+
     public static readonly IReadOnlyList<string> All =
     [
         BlogRead, BlogCreate, BlogUpdate, BlogDelete,
         ContentRead, ContentCreate, ContentUpdate, ContentDelete,
-        UsersRead, UsersCreate, UsersUpdate, UsersDelete
+        UsersRead, UsersCreate, UsersUpdate, UsersDelete,
+        PortalRead, PortalCreate, PortalUpdate, PortalDelete
     ];
 }

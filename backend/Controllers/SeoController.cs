@@ -7,18 +7,25 @@ using Microsoft.EntityFrameworkCore;
 namespace CdrAttorneys.Api.Controllers;
 
 [ApiController]
-public class SeoController(AppDbContext db) : ControllerBase
+public class SeoController(AppDbContext db, IConfiguration config) : ControllerBase
 {
     [HttpGet("/robots.txt")]
     [Produces("text/plain")]
     public IActionResult Robots()
     {
+        if (config.GetValue<bool>("Staging:NoIndex"))
+        {
+            return Content("User-agent: *\nDisallow: /\n", "text/plain", Encoding.UTF8);
+        }
+
         var baseUrl = $"{Request.Scheme}://{Request.Host}";
         var body = $"""
             User-agent: *
             Allow: /
             Disallow: /admin
+            Disallow: /portal
             Disallow: /api/admin/
+            Disallow: /api/portal/
             Disallow: /api/auth/
             Disallow: /api/enquiries
 

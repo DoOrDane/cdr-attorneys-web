@@ -53,6 +53,100 @@ export interface MediaFileItem {
   uploadedAt: string;
 }
 
+export interface AdminPortalClient {
+  id: number;
+  fullName: string;
+  companyName: string;
+  email: string;
+  phone: string;
+  idOrRegNumber: string;
+  clientType: string;
+  mustChangePassword: boolean;
+  isActive: boolean;
+  nextcloudFolderUrl: string;
+  createdAt: string;
+  lastLoginAt: string | null;
+  matterCount: number;
+}
+
+export interface AdminPortalMatterSummary {
+  id: number;
+  referenceNumber: string;
+  clientId: number;
+  clientName: string;
+  clientEmail: string;
+  clientCompany: string;
+  title: string;
+  practiceArea: string;
+  status: string;
+  progressPercent: number;
+  leadAttorney: string;
+  summary: string;
+  nextMilestoneTitle: string;
+  nextMilestoneDate: string | null;
+  updatedAt: string;
+  documentCount: number;
+  pendingFicaCount: number;
+  pendingSignatureCount: number;
+}
+
+export interface AdminPortalMatterDetail {
+  id: number;
+  referenceNumber: string;
+  clientId: number;
+  client: { id: number; fullName: string; companyName: string; email: string; phone: string; nextcloudFolderUrl: string };
+  title: string;
+  practiceArea: string;
+  status: string;
+  progressPercent: number;
+  leadAttorney: string;
+  summary: string;
+  nextMilestoneTitle: string;
+  nextMilestoneDate: string | null;
+  updatedAt: string;
+  milestones: { id: number; title: string; description: string; eventDate: string; isCompleted: boolean; isClientVisible: boolean; createdByEmail: string }[];
+  ficaItems: { id: number; requirementName: string; status: string; notes: string; linkedDocumentId: number | null; updatedAt: string }[];
+  documents: { id: number; originalFileName: string; contentType: string; sizeBytes: number; sha256Hash: string; category: string; isClientVisible: boolean; uploadedByRole: string; uploadedByName: string; uploadedAt: string }[];
+  signatures: { id: number; title: string; status: string; signingUrl: string; externalProvider: string; requestedByEmail: string; requestedAt: string; signedAt: string | null }[];
+  messages: { id: number; senderRole: string; senderName: string; body: string; createdAt: string }[];
+  ledgerEntries: { id: number; entryType: string; description: string; amountZar: number; entryDate: string; reference: string }[];
+  billingSummary: { retainerDepositedZar: number; billedToDateZar: number; trustBalanceZar: number };
+}
+
+export interface PortalAuditLogItem {
+  id: number;
+  timestampUtc: string;
+  actorType: string;
+  actorEmail: string;
+  action: string;
+  entityType: string;
+  entityId: string;
+  details: string;
+  ipAddress: string;
+}
+
+export interface BenchmarkMetricItem {
+  id: number;
+  category: string;
+  metricName: string;
+  value: number;
+  unit: string;
+  baselineValue: number | null;
+  deltaPct: number | null;
+  passed: boolean;
+}
+
+export interface BenchmarkRunItem {
+  id: number;
+  commitSha: string;
+  branch: string;
+  environment: string;
+  recordedAtUtc: string;
+  status: string;
+  notes: string;
+  metrics: BenchmarkMetricItem[];
+}
+
 export interface AdminUserRecord {
   id: number;
   email: string;
@@ -320,5 +414,127 @@ export class AdminApiService {
     return this.http.delete<void>(`/api/admin/media/${encodeURIComponent(fileName)}`, {
       headers: this.headers(),
     });
+  }
+
+  // Client Portal (Attorney Workbench)
+  getPortalClients(): Observable<AdminPortalClient[]> {
+    return this.http.get<AdminPortalClient[]>('/api/admin/portal/clients', { headers: this.headers() });
+  }
+
+  createPortalClient(payload: {
+    fullName: string;
+    companyName?: string;
+    email: string;
+    phone?: string;
+    idOrRegNumber?: string;
+    clientType?: string;
+    nextcloudFolderUrl?: string;
+    sendEmail?: boolean;
+  }): Observable<{ client: AdminPortalClient; temporaryPassword: string; portalUrl: string; emailSent: boolean }> {
+    return this.http.post<{ client: AdminPortalClient; temporaryPassword: string; portalUrl: string; emailSent: boolean }>(
+      '/api/admin/portal/clients',
+      payload,
+      { headers: this.headers() }
+    );
+  }
+
+  updatePortalClient(id: number, payload: Partial<AdminPortalClient>): Observable<AdminPortalClient> {
+    return this.http.put<AdminPortalClient>(`/api/admin/portal/clients/${id}`, payload, { headers: this.headers() });
+  }
+
+  issuePortalCredentials(id: number): Observable<{ clientId: number; email: string; fullName: string; temporaryPassword: string; portalUrl: string }> {
+    return this.http.post<{ clientId: number; email: string; fullName: string; temporaryPassword: string; portalUrl: string }>(
+      `/api/admin/portal/clients/${id}/issue-credentials`,
+      {},
+      { headers: this.headers() }
+    );
+  }
+
+  getPortalMatters(clientId?: number): Observable<AdminPortalMatterSummary[]> {
+    const q = clientId ? `?clientId=${clientId}` : '';
+    return this.http.get<AdminPortalMatterSummary[]>(`/api/admin/portal/matters${q}`, { headers: this.headers() });
+  }
+
+  getPortalMatter(id: number): Observable<AdminPortalMatterDetail> {
+    return this.http.get<AdminPortalMatterDetail>(`/api/admin/portal/matters/${id}`, { headers: this.headers() });
+  }
+
+  createPortalMatter(payload: {
+    clientId: number;
+    title: string;
+    practiceArea?: string;
+    status?: string;
+    progressPercent?: number;
+    leadAttorney?: string;
+    summary?: string;
+    nextMilestoneTitle?: string;
+    nextMilestoneDate?: string | null;
+  }): Observable<AdminPortalMatterDetail> {
+    return this.http.post<AdminPortalMatterDetail>('/api/admin/portal/matters', payload, { headers: this.headers() });
+  }
+
+  updatePortalMatter(id: number, payload: Record<string, unknown>): Observable<unknown> {
+    return this.http.put(`/api/admin/portal/matters/${id}`, payload, { headers: this.headers() });
+  }
+
+  addPortalMilestone(matterId: number, payload: { title: string; description?: string; eventDate?: string; isCompleted: boolean; isClientVisible: boolean }): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/milestones`, payload, { headers: this.headers() });
+  }
+
+  deletePortalMilestone(milestoneId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/milestones/${milestoneId}`, { headers: this.headers() });
+  }
+
+  updatePortalFica(ficaId: number, status: string, notes: string): Observable<unknown> {
+    return this.http.put(`/api/admin/portal/fica/${ficaId}`, { status, notes }, { headers: this.headers() });
+  }
+
+  uploadPortalDocument(matterId: number, file: File, category: string, isClientVisible: boolean): Observable<unknown> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('category', category);
+    form.append('isClientVisible', String(isClientVisible));
+    return this.http.post(`/api/admin/portal/matters/${matterId}/documents`, form, { headers: this.headers() });
+  }
+
+  togglePortalDocumentVisibility(docId: number, isClientVisible: boolean): Observable<unknown> {
+    return this.http.put(`/api/admin/portal/documents/${docId}/visibility`, { isClientVisible }, { headers: this.headers() });
+  }
+
+  downloadPortalDocument(docId: number): Observable<Blob> {
+    return this.http.get(`/api/admin/portal/documents/${docId}/download`, { headers: this.headers(), responseType: 'blob' });
+  }
+
+  deletePortalDocument(docId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/documents/${docId}`, { headers: this.headers() });
+  }
+
+  addPortalSignature(matterId: number, title: string, signingUrl: string): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/signatures`, { title, signingUrl, externalProvider: 'DocuSeal' }, { headers: this.headers() });
+  }
+
+  updatePortalSignature(sigId: number, status: string): Observable<unknown> {
+    return this.http.put(`/api/admin/portal/signatures/${sigId}`, { status }, { headers: this.headers() });
+  }
+
+  sendPortalMessage(matterId: number, body: string): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/messages`, { body }, { headers: this.headers() });
+  }
+
+  addPortalLedgerEntry(matterId: number, payload: { entryType: string; description: string; amountZar: number; reference?: string }): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/ledger`, payload, { headers: this.headers() });
+  }
+
+  deletePortalLedgerEntry(entryId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/ledger/${entryId}`, { headers: this.headers() });
+  }
+
+  getPortalAuditLogs(): Observable<PortalAuditLogItem[]> {
+    return this.http.get<PortalAuditLogItem[]>('/api/admin/portal/audit-logs', { headers: this.headers() });
+  }
+
+  // Benchmarks
+  getBenchmarks(): Observable<BenchmarkRunItem[]> {
+    return this.http.get<BenchmarkRunItem[]>('/api/admin/benchmarks', { headers: this.headers() });
   }
 }

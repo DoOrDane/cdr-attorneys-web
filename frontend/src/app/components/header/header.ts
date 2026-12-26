@@ -54,6 +54,12 @@ import { ThemeService } from '../../services/theme.service';
             >Contact</a
           >
           <a
+            routerLink="/portal"
+            routerLinkActive="active"
+            (click)="mobileOpen.set(false)"
+            >Client Portal</a
+          >
+          <a
             routerLink="/contact"
             class="nav-cta"
             (click)="mobileOpen.set(false)"

@@ -172,6 +172,27 @@
           >
             Images &amp; Media
           </button>
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'benchmarks'"
+            [attr.aria-current]="activeTab() === 'benchmarks' ? 'page' : null"
+            (click)="selectTab('benchmarks')"
+          >
+            Benchmarks
+          </button>
+        }
+
+        @if (can('portal:read')) {
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'portal'"
+            [attr.aria-current]="activeTab() === 'portal' ? 'page' : null"
+            (click)="selectTab('portal')"
+          >
+            Client Portal
+          </button>
         }
 
         @if (can('users:read')) {
@@ -612,6 +633,347 @@
                   </article>
                 }
               </div>
+            }
+          </section>
+        }
+
+        <!-- CLIENT PORTAL WORKBENCH TAB -->
+        @if (activeTab() === 'portal' && can('portal:read')) {
+          <section class="adm-section">
+            <div class="adm-section-head">
+              <div>
+                <span class="adm-eyebrow">Attorney Workbench</span>
+                <h2>Client Portal &amp; Encrypted Matters</h2>
+                <p class="adm-muted">Issue client credentials, manage matters, verify FICA, upload AES-256-GCM encrypted documents, request DocuSeal signatures, and inspect audit logs.</p>
+              </div>
+              <div class="adm-head-actions">
+                <a routerLink="/portal" target="_blank" class="adm-btn adm-btn-sm adm-btn-outline">Open Client View &#8599;</a>
+                <a href="https://staging-sign.deroseattorneys.co.za" target="_blank" rel="noopener noreferrer" class="adm-btn adm-btn-sm adm-btn-outline">DocuSeal &#8599;</a>
+                <a href="https://staging-vault.deroseattorneys.co.za" target="_blank" rel="noopener noreferrer" class="adm-btn adm-btn-sm adm-btn-outline">Nextcloud &#8599;</a>
+              </div>
+            </div>
+
+            @if (issuedCredentials(); as cred) {
+              <div class="adm-card adm-cred-banner">
+                <div>
+                  <span class="adm-eyebrow">One-Time Client Credentials</span>
+                  <h3>{{ cred.fullName }} &middot; <code>{{ cred.email }}</code></h3>
+                  <p class="adm-muted">
+                    Portal URL: <code>{{ cred.portalUrl }}</code> &nbsp;|&nbsp;
+                    Temporary Password: <strong><code class="adm-cred-pw">{{ cred.temporaryPassword }}</code></strong>
+                    (forced change on first login — shown once).
+                  </p>
+                </div>
+                <div class="adm-head-actions">
+                  <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="copyCredentialsText(cred)">Copy Credentials</button>
+                  <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="issuedCredentials.set(null)">Dismiss</button>
+                </div>
+              </div>
+            }
+
+            <div class="adm-subtabs">
+              <button type="button" [class.active]="portalSubTab() === 'matters'" (click)="portalSubTab.set('matters')">Matters ({{ portalMatters().length }})</button>
+              <button type="button" [class.active]="portalSubTab() === 'clients'" (click)="portalSubTab.set('clients')">Clients &amp; Credentials ({{ portalClients().length }})</button>
+              <button type="button" [class.active]="portalSubTab() === 'audit'" (click)="portalSubTab.set('audit')">Audit Log ({{ portalAuditLogs().length }})</button>
+            </div>
+
+            <!-- CLIENTS SUB-TAB -->
+            @if (portalSubTab() === 'clients') {
+              <div class="adm-section-head" style="margin-top: 14px;">
+                <h3>Portal Clients</h3>
+                @if (can('portal:create')) {
+                  <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" (click)="showNewClientForm.set(!showNewClientForm())">
+                    {{ showNewClientForm() ? 'Cancel' : '+ New Client & Issue Credentials' }}
+                  </button>
+                }
+              </div>
+
+              @if (showNewClientForm()) {
+                <div class="adm-card adm-editor-card">
+                  <div class="adm-form-grid">
+                    <label class="adm-field"><span>Full Name *</span><input type="text" [(ngModel)]="newClient.fullName" name="ncName" /></label>
+                    <label class="adm-field"><span>Email *</span><input type="email" [(ngModel)]="newClient.email" name="ncEmail" /></label>
+                    <label class="adm-field"><span>Company</span><input type="text" [(ngModel)]="newClient.companyName" name="ncComp" /></label>
+                    <label class="adm-field"><span>Phone</span><input type="text" [(ngModel)]="newClient.phone" name="ncPhone" /></label>
+                    <label class="adm-field"><span>SA ID / CIPC Reg No.</span><input type="text" [(ngModel)]="newClient.idOrRegNumber" name="ncId" /></label>
+                    <label class="adm-field">
+                      <span>Client Type</span>
+                      <select [(ngModel)]="newClient.clientType" name="ncType">
+                        <option value="Individual">Individual</option>
+                        <option value="Corporate">Corporate</option>
+                      </select>
+                    </label>
+                    <label class="adm-field"><span>Nextcloud Vault Link (optional)</span><input type="text" [(ngModel)]="newClient.nextcloudFolderUrl" name="ncVault" placeholder="https://staging-vault.deroseattorneys.co.za/..." /></label>
+                  </div>
+                  <div class="adm-form-actions">
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewClient()">Create Client &amp; Generate Password</button>
+                  </div>
+                </div>
+              }
+
+              <div class="adm-card adm-table-wrap">
+                <table class="adm-table">
+                  <thead>
+                    <tr><th>Client</th><th>Email</th><th>Matters</th><th>Status</th><th>Last Login</th><th>Actions</th></tr>
+                  </thead>
+                  <tbody>
+                    @for (c of portalClients(); track c.id) {
+                      <tr>
+                        <td><strong>{{ c.fullName }}</strong><div class="adm-muted">{{ c.companyName || c.clientType }}</div></td>
+                        <td>{{ c.email }}</td>
+                        <td>{{ c.matterCount }}</td>
+                        <td>
+                          <span class="adm-badge" [class.adm-badge-brass]="c.isActive">{{ c.isActive ? 'Active' : 'Suspended' }}</span>
+                          @if (c.mustChangePassword) { <span class="adm-badge">Pending 1st Login</span> }
+                        </td>
+                        <td>{{ c.lastLoginAt ? (c.lastLoginAt | date: 'short') : 'Never' }}</td>
+                        <td class="adm-actions-cell">
+                          @if (can('portal:update')) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="reissueCredentials(c)">Reset Credentials</button>
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="toggleClientActive(c)">{{ c.isActive ? 'Suspend' : 'Activate' }}</button>
+                          }
+                        </td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="6" class="adm-muted">No portal clients yet. Click "+ New Client &amp; Issue Credentials" to create one.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+
+            <!-- MATTERS SUB-TAB -->
+            @if (portalSubTab() === 'matters') {
+              <div class="adm-section-head" style="margin-top: 14px;">
+                <h3>Matters</h3>
+                @if (can('portal:create')) {
+                  <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" (click)="showNewMatterForm.set(!showNewMatterForm())">
+                    {{ showNewMatterForm() ? 'Cancel' : '+ Open New Matter' }}
+                  </button>
+                }
+              </div>
+
+              @if (showNewMatterForm()) {
+                <div class="adm-card adm-editor-card">
+                  <div class="adm-form-grid">
+                    <label class="adm-field">
+                      <span>Client *</span>
+                      <select [(ngModel)]="newMatter.clientId" name="nmClient">
+                        @for (c of portalClients(); track c.id) {
+                          <option [ngValue]="c.id">{{ c.fullName }} ({{ c.email }})</option>
+                        }
+                      </select>
+                    </label>
+                    <label class="adm-field"><span>Matter Title *</span><input type="text" [(ngModel)]="newMatter.title" name="nmTitle" placeholder="e.g. Shareholder Agreement Review" /></label>
+                    <label class="adm-field"><span>Practice Area</span><input type="text" [(ngModel)]="newMatter.practiceArea" name="nmArea" /></label>
+                    <label class="adm-field"><span>Initial Status</span><input type="text" [(ngModel)]="newMatter.status" name="nmStatus" /></label>
+                    <label class="adm-field"><span>Progress %</span><input type="number" min="0" max="100" [(ngModel)]="newMatter.progressPercent" name="nmPct" /></label>
+                    <label class="adm-field"><span>Next Milestone</span><input type="text" [(ngModel)]="newMatter.nextMilestoneTitle" name="nmNext" /></label>
+                  </div>
+                  <label class="adm-field"><span>Summary</span><textarea rows="2" [(ngModel)]="newMatter.summary" name="nmSum"></textarea></label>
+                  <div class="adm-form-actions">
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewMatter()">Open Matter (Auto-Seeds FICA)</button>
+                  </div>
+                </div>
+              }
+
+              <div class="adm-portal-grid">
+                <div class="adm-matter-sidebar">
+                  @for (m of portalMatters(); track m.id) {
+                    <button type="button" class="adm-matter-btn" [class.active]="selectedPortalMatter()?.id === m.id" (click)="selectPortalMatter(m.id)">
+                      <strong>{{ m.referenceNumber }} &middot; {{ m.title }}</strong>
+                      <span class="adm-muted">{{ m.clientName }} &middot; {{ m.status }} ({{ m.progressPercent }}%)</span>
+                    </button>
+                  } @empty {
+                    <div class="adm-card"><p class="adm-muted">No matters yet. Create a client first, then open a matter.</p></div>
+                  }
+                </div>
+
+                @if (selectedPortalMatter(); as pm) {
+                  <div class="adm-matter-detail">
+                    <div class="adm-card">
+                      <h3>{{ pm.referenceNumber }} — {{ pm.title }}</h3>
+                      <p class="adm-muted">Client: <strong>{{ pm.client.fullName }}</strong> ({{ pm.client.email }})</p>
+                      <div class="adm-form-grid">
+                        <label class="adm-field"><span>Status</span><input type="text" [(ngModel)]="matterEdit.status" name="meStatus" /></label>
+                        <label class="adm-field"><span>Progress %</span><input type="number" min="0" max="100" [(ngModel)]="matterEdit.progressPercent" name="mePct" /></label>
+                        <label class="adm-field"><span>Next Milestone</span><input type="text" [(ngModel)]="matterEdit.nextMilestoneTitle" name="meNext" /></label>
+                        <label class="adm-field"><span>Lead Attorney</span><input type="text" [(ngModel)]="matterEdit.leadAttorney" name="meLead" /></label>
+                      </div>
+                      <label class="adm-field"><span>Executive Summary</span><textarea rows="2" [(ngModel)]="matterEdit.summary" name="meSum"></textarea></label>
+                      <div class="adm-form-actions">
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="saveMatterDetails()">Save Matter Details</button>
+                      </div>
+                    </div>
+
+                    <div class="adm-card">
+                      <h4>FICA Checklist</h4>
+                      @for (f of pm.ficaItems; track f.id) {
+                        <div class="adm-portal-row">
+                          <div><strong>{{ f.requirementName }}</strong><div class="adm-muted">{{ f.status }} {{ f.notes ? '— ' + f.notes : '' }}</div></div>
+                          <div class="adm-head-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="updateFicaStatus(f.id, 'Verified', f.notes)">Verify</button>
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="updateFicaStatus(f.id, 'ActionRequired', 'Please re-upload a clearer certified copy.')">Action Required</button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="adm-card">
+                      <h4>Encrypted Vault Documents (AES-256-GCM)</h4>
+                      <div class="adm-upload-controls" style="margin-bottom: 12px;">
+                        <input type="text" [(ngModel)]="newDocCategory" name="ndCat" placeholder="Category (e.g. Contract)" class="adm-sm-input" />
+                        <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="newDocVisible" name="ndVis" /> Client-visible</label>
+                        <input type="file" accept=".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.txt" (change)="onPortalDocSelected($event)" />
+                      </div>
+                      @for (d of pm.documents; track d.id) {
+                        <div class="adm-portal-row">
+                          <div>
+                            <strong>{{ d.originalFileName }}</strong>
+                            <div class="adm-muted">{{ d.category }} &middot; {{ formatFileSize(d.sizeBytes) }} &middot; {{ d.isClientVisible ? 'Client-visible' : 'Internal Only' }}</div>
+                          </div>
+                          <div class="adm-head-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="toggleDocVis(d.id, !d.isClientVisible)">{{ d.isClientVisible ? 'Hide' : 'Share' }}</button>
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="downloadPortalDoc(d.id, d.originalFileName)">Download</button>
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deletePortalDoc(d.id)">Delete</button>
+                          </div>
+                        </div>
+                      } @empty { <p class="adm-muted">No encrypted documents uploaded yet.</p> }
+                    </div>
+
+                    <div class="adm-card">
+                      <h4>Milestones &amp; Internal Notes</h4>
+                      <div class="adm-form-grid">
+                        <input type="text" [(ngModel)]="newMilestone.title" name="msTitle" placeholder="Milestone or internal note title" class="adm-sm-input" />
+                        <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="newMilestone.isCompleted" name="msDone" /> Completed</label>
+                        <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="newMilestone.isClientVisible" name="msVis" /> Visible to client</label>
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewMilestone()">+ Add</button>
+                      </div>
+                      @for (ms of pm.milestones; track ms.id) {
+                        <div class="adm-portal-row">
+                          <div><strong>{{ ms.title }}</strong><div class="adm-muted">{{ ms.eventDate | date: 'mediumDate' }} &middot; {{ ms.isCompleted ? 'Done' : 'Open' }} &middot; {{ ms.isClientVisible ? 'Client-visible' : 'Internal Only' }}</div></div>
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteMilestone(ms.id)">Delete</button>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="adm-card">
+                      <h4>E-Signature Requests (DocuSeal)</h4>
+                      <div class="adm-form-grid">
+                        <input type="text" [(ngModel)]="newSig.title" name="sgTitle" placeholder="e.g. Retainer Mandate Agreement" class="adm-sm-input" />
+                        <input type="text" [(ngModel)]="newSig.signingUrl" name="sgUrl" placeholder="DocuSeal signing link (optional)" class="adm-sm-input" />
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewSignature()">+ Request Signature</button>
+                      </div>
+                      @for (s of pm.signatures; track s.id) {
+                        <div class="adm-portal-row">
+                          <div><strong>{{ s.title }}</strong><div class="adm-muted">{{ s.status }} &middot; {{ s.signingUrl }}</div></div>
+                          <div class="adm-head-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="setSignatureStatus(s.id, 'Signed')">Mark Signed</button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+
+                    <div class="adm-card">
+                      <h4>Secure Messages</h4>
+                      @for (msg of pm.messages; track msg.id) {
+                        <div class="adm-portal-row">
+                          <div><strong>{{ msg.senderName }} ({{ msg.senderRole }})</strong><div class="adm-muted">{{ msg.body }}</div></div>
+                          <span class="adm-muted">{{ msg.createdAt | date: 'short' }}</span>
+                        </div>
+                      }
+                      <div class="adm-show-input-row" style="margin-top: 10px;">
+                        <input type="text" [(ngModel)]="newAttorneyMsg" name="atMsg" placeholder="Reply securely to client…" class="adm-sm-input" style="flex:1;" />
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitAttorneyMessage()">Send Reply</button>
+                      </div>
+                    </div>
+
+                    <div class="adm-card">
+                      <h4>Trust &amp; Billing Ledger (Balance: R {{ pm.billingSummary.trustBalanceZar | number: '1.2-2' }})</h4>
+                      <div class="adm-form-grid">
+                        <select [(ngModel)]="newLedger.entryType" name="lgType" class="adm-sm-input">
+                          <option value="RetainerDeposit">RetainerDeposit</option>
+                          <option value="Payment">Payment</option>
+                          <option value="FeeBilled">FeeBilled</option>
+                          <option value="Disbursement">Disbursement</option>
+                        </select>
+                        <input type="text" [(ngModel)]="newLedger.description" name="lgDesc" placeholder="Description" class="adm-sm-input" />
+                        <input type="number" [(ngModel)]="newLedger.amountZar" name="lgAmt" placeholder="Amount ZAR" class="adm-sm-input" />
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitLedgerEntry()">+ Add Entry</button>
+                      </div>
+                      @for (le of pm.ledgerEntries; track le.id) {
+                        <div class="adm-portal-row">
+                          <div><strong>{{ le.entryType }}: R {{ le.amountZar | number: '1.2-2' }}</strong><div class="adm-muted">{{ le.description }} &middot; {{ le.entryDate | date: 'mediumDate' }}</div></div>
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteLedgerEntry(le.id)">Delete</button>
+                        </div>
+                      }
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+
+            <!-- AUDIT LOG SUB-TAB -->
+            @if (portalSubTab() === 'audit') {
+              <div class="adm-card adm-table-wrap" style="margin-top: 14px;">
+                <table class="adm-table">
+                  <thead><tr><th>Timestamp (UTC)</th><th>Actor</th><th>Action</th><th>Details</th><th>IP</th></tr></thead>
+                  <tbody>
+                    @for (log of portalAuditLogs(); track log.id) {
+                      <tr>
+                        <td>{{ log.timestampUtc | date: 'short' }}</td>
+                        <td>{{ log.actorEmail }} ({{ log.actorType }})</td>
+                        <td><code>{{ log.action }}</code></td>
+                        <td>{{ log.details }}</td>
+                        <td>{{ log.ipAddress || '—' }}</td>
+                      </tr>
+                    } @empty {
+                      <tr><td colspan="5" class="adm-muted">No audit events recorded yet.</td></tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            }
+          </section>
+        }
+
+        <!-- BENCHMARKS TAB -->
+        @if (activeTab() === 'benchmarks' && can('content:read')) {
+          <section class="adm-section">
+            <div class="adm-section-head">
+              <div>
+                <span class="adm-eyebrow">Performance &amp; Anti-Bloat Gate</span>
+                <h2>Database Benchmarks History</h2>
+                <p class="adm-muted">Every deployment records bundle sizes, asset weight, API latency, and dependency vulnerability counts to prevent regressions.</p>
+              </div>
+            </div>
+            @for (run of benchmarkRuns(); track run.id) {
+              <div class="adm-card" style="margin-bottom: 14px;">
+                <div class="adm-section-head">
+                  <div>
+                    <strong>{{ run.environment }} &middot; {{ run.branch }} @ <code>{{ run.commitSha }}</code></strong>
+                    <div class="adm-muted">{{ run.recordedAtUtc | date: 'medium' }} {{ run.notes ? '— ' + run.notes : '' }}</div>
+                  </div>
+                  <span class="adm-badge" [class.adm-badge-brass]="run.status === 'pass'" [class.adm-badge-warn]="run.status !== 'pass'">{{ run.status.toUpperCase() }}</span>
+                </div>
+                <table class="adm-table">
+                  <thead><tr><th>Category</th><th>Metric</th><th>Value</th><th>Baseline</th><th>Delta</th><th>Status</th></tr></thead>
+                  <tbody>
+                    @for (m of run.metrics; track m.id) {
+                      <tr>
+                        <td>{{ m.category }}</td>
+                        <td><code>{{ m.metricName }}</code></td>
+                        <td><strong>{{ m.value }} {{ m.unit }}</strong></td>
+                        <td>{{ m.baselineValue !== null ? m.baselineValue + ' ' + m.unit : '—' }}</td>
+                        <td>{{ m.deltaPct !== null ? (m.deltaPct > 0 ? '+' : '') + m.deltaPct + '%' : 'baseline' }}</td>
+                        <td><span class="adm-badge" [class.adm-badge-brass]="m.passed" [class.adm-badge-warn]="!m.passed">{{ m.passed ? 'PASS' : 'REGRESSED' }}</span></td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              </div>
+            } @empty {
+              <div class="adm-card"><p class="adm-muted">No benchmark runs recorded yet. Run <code>scripts/audit-and-benchmark.ps1</code> to log the baseline.</p></div>
             }
           </section>
         }

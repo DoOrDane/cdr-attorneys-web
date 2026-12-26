@@ -15,3 +15,5 @@ frontend/.angular/
 # OS / Editor
 .DS_Store
 *.log
+*.env
+deploy/*.env
