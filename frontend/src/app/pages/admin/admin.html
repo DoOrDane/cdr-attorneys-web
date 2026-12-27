@@ -160,6 +160,21 @@
               <span class="adm-nav-count">{{ totalRetentionAlerts() }}</span>
             }
           </button>
+          @if (can('portal:oversight')) {
+            <button
+              type="button"
+              class="adm-nav-item"
+              [class.active]="activeTab() === 'portal' && portalSubTab() === 'usage'"
+              (click)="openPortalSection('usage')"
+            >
+              Storage &amp; Plan
+              @if (tenantUsage(); as tu) {
+                @if (tu.inOverage || tu.quotaState === 'WARNING' || tu.quotaState === 'HARD_CAP_REACHED') {
+                  <span class="adm-nav-count">!</span>
+                }
+              }
+            </button>
+          }
           <button
             type="button"
             class="adm-nav-item"
@@ -845,6 +860,92 @@
                   </tbody>
                 </table>
               </div>
+            }
+
+            <!-- 3B. STORAGE & PLAN SHOW PAGE (Managing Partner / Super Admin) -->
+            @if (portalSubTab() === 'usage' && can('portal:oversight')) {
+              <div class="adm-section-head">
+                <div>
+                  <span class="adm-eyebrow">Firm Quota &amp; Capacity</span>
+                  <h2>Storage &amp; Plan</h2>
+                  <p class="adm-muted">Live encrypted vault, media, and database usage with per-matter breakdown to help manage POPIA retention.</p>
+                </div>
+                <div class="adm-head-actions">
+                  @if (tenantUsage(); as tu) {
+                    <span
+                      class="adm-badge"
+                      [class.adm-badge-brass]="tu.quotaState === 'OK'"
+                      [class.adm-badge-warn]="tu.quotaState !== 'OK'"
+                    >{{ tu.planCode.toUpperCase() }} &middot; {{ tu.quotaState.replace('_', ' ') }}</span>
+                  }
+                </div>
+              </div>
+
+              @if (tenantUsage(); as tu) {
+                <div class="adm-cards-grid" style="margin-bottom: 18px;">
+                  <div class="adm-card">
+                    <div class="adm-muted">Total Storage Used</div>
+                    <h3 style="margin: 6px 0;">{{ tu.totalGbUsed | number: '1.2-4' }} GB</h3>
+                    <div class="adm-muted">of {{ tu.includedStorageGb | number: '1.0-2' }} GB included ({{ tu.quotaPercentUsed | number: '1.0-1' }}%)</div>
+                    <div class="adm-progress-bar-inline" style="margin-top: 8px;"><div [style.width.%]="tu.quotaPercentUsed > 100 ? 100 : tu.quotaPercentUsed"></div></div>
+                    @if (tu.inOverage) {
+                      <div class="adm-muted" style="margin-top: 6px;"><strong>Overage:</strong> {{ tu.billableOverageGb | number: '1.2-4' }} GB</div>
+                    }
+                    @if (tu.hardQuotaGb !== null) {
+                      <div class="adm-muted" style="margin-top: 4px;">Hard cap: {{ tu.hardQuotaGb }} GB</div>
+                    }
+                  </div>
+                  <div class="adm-card">
+                    <div class="adm-muted">Licensed Staff Seats</div>
+                    <h3 style="margin: 6px 0;">{{ tu.activeStaffSeats }} / {{ tu.maxStaffSeats !== null ? tu.maxStaffSeats : '∞' }}</h3>
+                    <div class="adm-muted">{{ tu.activeClients }} active portal client(s)</div>
+                  </div>
+                  <div class="adm-card">
+                    <div class="adm-muted">Matters &amp; Vault Files</div>
+                    <h3 style="margin: 6px 0;">{{ tu.documentsCount }} files</h3>
+                    <div class="adm-muted">{{ tu.activeMatters }} active &middot; {{ tu.purgedMatters }} purged</div>
+                  </div>
+                  <div class="adm-card">
+                    <div class="adm-muted">E-Signatures (This Month)</div>
+                    <h3 style="margin: 6px 0;">{{ tu.eSignaturesThisMonth }}</h3>
+                    <div class="adm-muted">Vault {{ tu.vaultGbUsed | number: '1.2-4' }} GB &middot; Media {{ tu.mediaGbUsed | number: '1.2-4' }} GB &middot; DB {{ tu.databaseGbUsed | number: '1.2-4' }} GB</div>
+                  </div>
+                </div>
+
+                <div class="adm-card adm-table-wrap">
+                  <h3 style="margin-bottom: 10px;">Top Matters by Storage</h3>
+                  <table class="adm-table">
+                    <thead>
+                      <tr>
+                        <th>Reference</th>
+                        <th>Matter</th>
+                        <th>Status</th>
+                        <th>Files</th>
+                        <th>Size (MB)</th>
+                        <th></th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      @for (ms of tu.topMattersByStorage; track ms.matterId) {
+                        <tr>
+                          <td><strong>{{ ms.referenceNumber }}</strong></td>
+                          <td>{{ ms.title }}</td>
+                          <td><span class="adm-badge" [class.adm-badge-brass]="!ms.isPurged">{{ ms.status }}</span></td>
+                          <td>{{ ms.documentCount }}</td>
+                          <td><strong>{{ ms.sizeMb | number: '1.2-2' }} MB</strong></td>
+                          <td style="text-align: right;">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="jumpToMatter(ms.matterId, 'retention')">Open Matter &rarr;</button>
+                          </td>
+                        </tr>
+                      } @empty {
+                        <tr><td colspan="6" class="adm-muted">No encrypted vault files stored yet.</td></tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+              } @else {
+                <div class="adm-card"><p class="adm-muted">Loading firm storage usage…</p></div>
+              }
             }
 
             <!-- 4A. MATTERS INDEX TABLE -->

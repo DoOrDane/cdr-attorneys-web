@@ -17,13 +17,14 @@ import {
   PortalStaffUser,
   RetentionAlertsResponse,
   SiteContentItem,
+  TenantUsageSummary,
 } from '../../services/admin-api.service';
 import { ApiService, ArticleDetail, PracticeArea } from '../../services/api.service';
 import { SeoService } from '../../services/seo.service';
 import { ThemeService } from '../../services/theme.service';
 
 type AdminTab = 'overview' | 'blog' | 'content' | 'media' | 'portal' | 'benchmarks' | 'users';
-type PortalSubTab = 'matters' | 'clients' | 'retention' | 'audit';
+type PortalSubTab = 'matters' | 'clients' | 'retention' | 'usage' | 'audit';
 type MatterShowTab = 'summary' | 'fica' | 'vault' | 'messages' | 'billing' | 'team' | 'retention';
 type UsersSubTab = 'users' | 'groups' | 'roles';
 type AuthView = 'login' | 'forgot' | 'reset';
@@ -71,6 +72,7 @@ export class AdminComponent implements OnInit {
   readonly portalMatters = signal<AdminPortalMatterSummary[]>([]);
   readonly portalStaff = signal<PortalStaffUser[]>([]);
   readonly retentionAlerts = signal<RetentionAlertsResponse | null>(null);
+  readonly tenantUsage = signal<TenantUsageSummary | null>(null);
   readonly selectedPortalMatter = signal<AdminPortalMatterDetail | null>(null);
   readonly portalAuditLogs = signal<PortalAuditLogItem[]>([]);
   readonly portalShareLinks = signal<PortalShareLinkItem[]>([]);
@@ -349,6 +351,7 @@ export class AdminComponent implements OnInit {
     this.portalMatters.set([]);
     this.selectedPortalMatter.set(null);
     this.portalAuditLogs.set([]);
+    this.tenantUsage.set(null);
     this.benchmarkRuns.set([]);
     this.issuedCredentials.set(null);
     this.users.set([]);
@@ -440,6 +443,12 @@ export class AdminComponent implements OnInit {
       });
       this.adminApi.getPortalAuditLogs().subscribe({
         next: (list) => this.portalAuditLogs.set(list),
+        error: () => {},
+      });
+    }
+    if (this.can('portal:oversight')) {
+      this.adminApi.getPortalUsage().subscribe({
+        next: (u) => this.tenantUsage.set(u),
         error: () => {},
       });
     }

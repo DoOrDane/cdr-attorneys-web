@@ -229,6 +229,41 @@ export interface BenchmarkMetricItem {
   passed: boolean;
 }
 
+export interface MatterStorageItem {
+  matterId: number;
+  referenceNumber: string;
+  title: string;
+  status: string;
+  isPurged: boolean;
+  documentCount: number;
+  sizeBytes: number;
+  sizeMb: number;
+}
+
+export interface TenantUsageSummary {
+  planCode: string;
+  includedStorageGb: number;
+  hardQuotaGb: number | null;
+  maxStaffSeats: number | null;
+  totalBytesUsed: number;
+  totalGbUsed: number;
+  vaultGbUsed: number;
+  mediaGbUsed: number;
+  databaseGbUsed: number;
+  quotaPercentUsed: number;
+  quotaState: string;
+  inOverage: boolean;
+  billableOverageGb: number;
+  activeStaffSeats: number;
+  activeClients: number;
+  activeMatters: number;
+  purgedMatters: number;
+  documentsCount: number;
+  eSignaturesThisMonth: number;
+  measuredAtUtc: string;
+  topMattersByStorage: MatterStorageItem[];
+}
+
 export interface BenchmarkRunItem {
   id: number;
   commitSha: string;
@@ -692,6 +727,10 @@ export class AdminApiService {
 
   getPortalAuditLogs(): Observable<PortalAuditLogItem[]> {
     return this.http.get<PortalAuditLogItem[]>('/api/admin/portal/audit-logs', { headers: this.headers() });
+  }
+
+  getPortalUsage(): Observable<TenantUsageSummary> {
+    return this.http.get<TenantUsageSummary>('/api/admin/portal/usage', { headers: this.headers() });
   }
 
   // Benchmarks
