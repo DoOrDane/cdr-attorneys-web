@@ -23,6 +23,7 @@ public static class Permissions
     public const string PortalDelete = "portal:delete";
     public const string PortalOversight = "portal:oversight";
     public const string PortalPurge = "portal:purge";
+    public const string PortalMessage = "portal:message";
 
     public static readonly IReadOnlyList<string> All =
     [
@@ -30,6 +31,6 @@ public static class Permissions
         ContentRead, ContentCreate, ContentUpdate, ContentDelete,
         UsersRead, UsersCreate, UsersUpdate, UsersDelete,
         PortalRead, PortalCreate, PortalUpdate, PortalDelete,
-        PortalOversight, PortalPurge
+        PortalOversight, PortalPurge, PortalMessage
     ];
 }

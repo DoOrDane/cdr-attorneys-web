@@ -388,7 +388,8 @@ static async Task EnsurePortalTablesAsync(AppDbContext db)
         ("LegalMatters", "RetentionPolicyNote", "TEXT NOT NULL DEFAULT 'POPIA s14 / UK GDPR Art 5(1)(e) — statutory retention period after resolution & bill settlement'"),
         ("LegalMatters", "DataPurgedAtUtc", "TEXT NULL"),
         ("LegalMatters", "DataPurgedByEmail", "TEXT NOT NULL DEFAULT ''"),
-        ("LegalMatters", "PurgeReason", "TEXT NOT NULL DEFAULT ''")
+        ("LegalMatters", "PurgeReason", "TEXT NOT NULL DEFAULT ''"),
+        ("LegalMatters", "MessagingEnabled", "INTEGER NOT NULL DEFAULT 0")
     };
 
     var conn = db.Database.GetDbConnection();

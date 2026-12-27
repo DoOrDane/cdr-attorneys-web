@@ -366,6 +366,7 @@ public class ClientPortalController(
             matter.Summary,
             matter.NextMilestoneTitle,
             matter.NextMilestoneDate,
+            matter.MessagingEnabled,
             matter.UpdatedAt,
             AssignedTeam = assignedTeam,
             Retention = new
@@ -391,9 +392,13 @@ public class ClientPortalController(
             Signatures = matter.Signatures
                 .OrderByDescending(x => x.RequestedAt)
                 .Select(x => new { x.Id, x.Title, x.Status, x.SourceDocumentId, x.SignedDocumentId, x.VerificationCode, x.ExternalProvider, x.RequestedAt, x.SignedAt }),
-            Messages = matter.Messages
-                .OrderBy(x => x.CreatedAt)
-                .Select(x => new { x.Id, x.SenderRole, x.SenderName, x.Body, x.CreatedAt }),
+            Messages = matter.MessagingEnabled
+                ? matter.Messages
+                    .OrderBy(x => x.CreatedAt)
+                    .Select(x => new { x.Id, x.SenderRole, x.SenderName, x.Body, x.CreatedAt })
+                    .Cast<object>()
+                    .ToList()
+                : new List<object>(),
             LedgerEntries = matter.LedgerEntries
                 .OrderByDescending(x => x.EntryDate)
                 .Select(x => new { x.Id, x.EntryType, x.Description, x.AmountZar, x.EntryDate, x.Reference }),
@@ -658,6 +663,11 @@ public class ClientPortalController(
         var matter = await db.LegalMatters.FirstOrDefaultAsync(m => m.Id == id && m.ClientId == client.Id);
         if (matter is null) return NotFound(new { message = "Matter not found." });
         if (matter.DataPurgedAtUtc.HasValue) return BadRequest(new { message = "This matter's records have been purged under POPIA/UK GDPR." });
+        if (!matter.MessagingEnabled)
+        {
+            await WriteAuditAsync(client.Email, "CLIENT_MESSAGE_BLOCKED", "LegalMatter", matter.Id.ToString(), $"Blocked message — secure messaging is disabled on {matter.ReferenceNumber}");
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Secure messaging has not been enabled on this matter yet. Contact your attorney to enable portal messaging." });
+        }
         if (string.IsNullOrWhiteSpace(request.Body)) return BadRequest(new { message = "Message cannot be empty." });
 
         var msg = new MatterMessage

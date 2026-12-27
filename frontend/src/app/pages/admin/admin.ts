@@ -23,7 +23,8 @@ import { SeoService } from '../../services/seo.service';
 import { ThemeService } from '../../services/theme.service';
 
 type AdminTab = 'overview' | 'blog' | 'content' | 'media' | 'portal' | 'benchmarks' | 'users';
-type PortalSubTab = 'matters' | 'clients' | 'audit';
+type PortalSubTab = 'matters' | 'clients' | 'retention' | 'audit';
+type MatterShowTab = 'summary' | 'fica' | 'vault' | 'messages' | 'billing' | 'team' | 'retention';
 type UsersSubTab = 'users' | 'groups' | 'roles';
 type AuthView = 'login' | 'forgot' | 'reset';
 
@@ -44,6 +45,8 @@ export class AdminComponent implements OnInit {
   readonly activeTab = signal<AdminTab>('overview');
   readonly usersSubTab = signal<UsersSubTab>('users');
   readonly portalSubTab = signal<PortalSubTab>('matters');
+  readonly matterShowTab = signal<MatterShowTab>('summary');
+  readonly matterSearch = signal('');
 
   readonly toast = signal<{ type: 'success' | 'error'; text: string } | null>(null);
   readonly busy = signal(false);
@@ -203,6 +206,45 @@ export class AdminComponent implements OnInit {
       }));
   });
 
+  readonly filteredMatters = computed(() => {
+    const q = this.matterSearch().trim().toLowerCase();
+    const list = this.portalMatters();
+    if (!q) return list;
+    return list.filter(
+      (m) =>
+        m.referenceNumber.toLowerCase().includes(q) ||
+        m.title.toLowerCase().includes(q) ||
+        m.clientName.toLowerCase().includes(q) ||
+        m.clientEmail.toLowerCase().includes(q) ||
+        m.status.toLowerCase().includes(q)
+    );
+  });
+
+  readonly totalRetentionAlerts = computed(() => {
+    const ra = this.retentionAlerts();
+    if (!ra) return 0;
+    return (
+      ra.purgeDueMatters.length +
+      ra.awaitingSettlementMatters.length +
+      ra.upcomingPurgeMatters.length +
+      ra.expiringAssignments.length
+    );
+  });
+
+  readonly hasCmsOrUserAccess = computed(() => {
+    const u = this.adminApi.currentUser();
+    if (!u) return false;
+    return u.isSuperUser || this.can('blog:read') || this.can('content:read') || this.can('users:read');
+  });
+
+  private applyDefaultLandingTab(): void {
+    if (this.can('portal:read') && !this.hasCmsOrUserAccess()) {
+      this.activeTab.set('portal');
+      this.portalSubTab.set('matters');
+      this.selectedPortalMatter.set(null);
+    }
+  }
+
   ngOnInit(): void {
     this.seo.update({
       title: 'Admin | De Rose Attorneys Inc.',
@@ -212,7 +254,10 @@ export class AdminComponent implements OnInit {
     });
     if (this.adminApi.token) {
       this.adminApi.fetchMe().subscribe({
-        next: () => this.loadPermittedData(),
+        next: () => {
+          this.applyDefaultLandingTab();
+          this.loadPermittedData();
+        },
         error: () => this.adminApi.logout(),
       });
     }
@@ -245,8 +290,9 @@ export class AdminComponent implements OnInit {
         this.busy.set(false);
         this.loginPassword = '';
         this.activeTab.set('overview');
+        this.applyDefaultLandingTab();
         this.loadPermittedData();
-        this.notify('success', 'Signed in to CDR Admin.');
+        this.notify('success', 'Signed in to De Rose Admin.');
       },
       error: (err) => {
         this.busy.set(false);
@@ -317,6 +363,15 @@ export class AdminComponent implements OnInit {
     this.loadPermittedData();
   }
 
+  openPortalSection(section: PortalSubTab): void {
+    this.activeTab.set('portal');
+    this.portalSubTab.set(section);
+    if (section === 'matters') {
+      this.selectedPortalMatter.set(null);
+    }
+    this.loadPermittedData();
+  }
+
   loadPermittedData(): void {
     if (this.can('blog:read')) {
       this.adminApi.getArticles().subscribe({
@@ -377,11 +432,7 @@ export class AdminComponent implements OnInit {
         next: (list) => {
           this.portalMatters.set(list);
           const curId = this.selectedPortalMatter()?.id;
-          if (curId && list.some((m) => m.id === curId)) {
-            this.selectPortalMatter(curId);
-          } else if (list.length > 0) {
-            this.selectPortalMatter(list[0].id);
-          } else {
+          if (curId && !list.some((m) => m.id === curId)) {
             this.selectedPortalMatter.set(null);
           }
         },
@@ -678,10 +729,13 @@ export class AdminComponent implements OnInit {
     this.copyMediaLink(text);
   }
 
-  selectPortalMatter(id: number): void {
+  selectPortalMatter(id: number, targetTab?: MatterShowTab): void {
     this.adminApi.getPortalMatter(id).subscribe({
       next: (m) => {
         this.selectedPortalMatter.set(m);
+        if (targetTab) {
+          this.matterShowTab.set(targetTab);
+        }
         this.matterEdit = {
           title: m.title,
           practiceArea: m.practiceArea,
@@ -712,15 +766,36 @@ export class AdminComponent implements OnInit {
     });
   }
 
-  jumpToMatter(matterId: number): void {
+  jumpToMatter(matterId: number, tab: MatterShowTab = 'summary'): void {
+    this.activeTab.set('portal');
     this.portalSubTab.set('matters');
-    this.selectPortalMatter(matterId);
+    this.selectPortalMatter(matterId, tab);
+  }
+
+  backToMattersList(): void {
+    this.selectedPortalMatter.set(null);
+    this.matterShowTab.set('summary');
+    this.adminApi.getPortalMatters().subscribe({ next: (list) => this.portalMatters.set(list), error: () => {} });
+  }
+
+  toggleMatterMessaging(enabled: boolean): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.toggleMatterMessaging(m.id, enabled).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.adminApi.getPortalMatters().subscribe({ next: (list) => this.portalMatters.set(list), error: () => {} });
+        this.notify('success', enabled ? 'Secure messaging enabled on this matter.' : 'Secure messaging disabled on this matter.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to toggle messaging.')),
+    });
   }
 
   applyTeamRolePreset(role: string): void {
     this.teamForm.matterRole = role;
+    // Secure messaging (canMessageClient) is ALWAYS opt-in (false) across all presets
     if (role === 'Lead Attorney' || role === 'Co-Chair / Co-Counsel') {
-      Object.assign(this.teamForm, { canViewDocuments: true, canUploadDocuments: true, canManageFica: true, canRequestSignatures: true, canMessageClient: true, canManageLedger: true, canManageTeam: role === 'Lead Attorney' });
+      Object.assign(this.teamForm, { canViewDocuments: true, canUploadDocuments: true, canManageFica: true, canRequestSignatures: true, canMessageClient: false, canManageLedger: true, canManageTeam: role === 'Lead Attorney' });
     } else if (role === 'Paralegal' || role === 'Candidate Attorney') {
       Object.assign(this.teamForm, { canViewDocuments: true, canUploadDocuments: true, canManageFica: true, canRequestSignatures: false, canMessageClient: false, canManageLedger: false, canManageTeam: false });
     } else if (role === 'Billing Clerk') {

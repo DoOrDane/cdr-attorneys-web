@@ -84,6 +84,7 @@ export interface AdminPortalMatterSummary {
   summary: string;
   nextMilestoneTitle: string;
   nextMilestoneDate: string | null;
+  messagingEnabled: boolean;
   updatedAt: string;
   documentCount: number;
   pendingFicaCount: number;
@@ -177,6 +178,7 @@ export interface AdminPortalMatterDetail {
   summary: string;
   nextMilestoneTitle: string;
   nextMilestoneDate: string | null;
+  messagingEnabled: boolean;
   updatedAt: string;
   myCapabilities: MatterCapabilities;
   retention: MatterRetentionDetail;
@@ -666,6 +668,14 @@ export class AdminApiService {
 
   updatePortalSignature(sigId: number, status: string): Observable<unknown> {
     return this.http.put(`/api/admin/portal/signatures/${sigId}`, { status }, { headers: this.headers() });
+  }
+
+  toggleMatterMessaging(matterId: number, enabled: boolean): Observable<{ id: number; messagingEnabled: boolean }> {
+    return this.http.put<{ id: number; messagingEnabled: boolean }>(
+      `/api/admin/portal/matters/${matterId}/messaging`,
+      { enabled },
+      { headers: this.headers() }
+    );
   }
 
   sendPortalMessage(matterId: number, body: string): Observable<unknown> {

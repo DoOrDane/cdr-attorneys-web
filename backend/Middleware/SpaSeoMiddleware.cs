@@ -367,6 +367,17 @@ public partial class SpaSeoMiddleware(RequestDelegate next, IWebHostEnvironment 
         html = html.Replace("</head>", $"{headInject}\n</head>");
         html = html.Replace("<app-root></app-root>", $"<app-root><main><h1>{encH1}</h1><p>{encLead}</p>{extraBodyHtml}</main></app-root>");
 
+        var isSensitiveSpa =
+            normalized.StartsWith("/admin", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("/portal", StringComparison.OrdinalIgnoreCase) ||
+            normalized.StartsWith("/shared", StringComparison.OrdinalIgnoreCase);
+        context.Response.Headers.CacheControl = isSensitiveSpa
+            ? "no-store, no-cache, must-revalidate"
+            : "no-cache";
+        if (isSensitiveSpa)
+        {
+            context.Response.Headers.Pragma = "no-cache";
+        }
         context.Response.StatusCode = StatusCodes.Status200OK;
         context.Response.ContentType = "text/html; charset=utf-8";
         await context.Response.WriteAsync(html);

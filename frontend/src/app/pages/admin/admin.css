@@ -198,6 +198,21 @@
 .adm-card-danger { border-color: #c94a4a; }
 .adm-purge-box { margin-top: 14px; padding: 12px 14px; border: 1px solid #c94a4a; border-radius: 4px; background: rgba(201, 74, 74, 0.08); }
 .adm-gov-perms { margin-top: 14px; padding: 12px; border: 1px solid var(--adm-border); border-radius: 4px; background: var(--adm-surface-alt); }
+.adm-nav-group-label { font-size: 10.5px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--adm-muted); padding: 12px 14px 4px; }
+.adm-nav-count { float: right; font-size: 11px; font-weight: 700; padding: 1px 7px; border-radius: 999px; background: #c94a4a; color: #fff; }
+.adm-matter-show-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; flex-wrap: wrap; padding: 20px 24px; border-left: 4px solid var(--adm-accent); }
+.adm-show-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 18px; border-bottom: 1px solid var(--adm-border); padding-bottom: 10px; }
+.adm-show-tabs button { background: var(--adm-surface); border: 1px solid var(--adm-border); color: var(--adm-text); padding: 8px 14px; border-radius: 4px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.adm-show-tabs button:hover { border-color: var(--adm-accent); }
+.adm-show-tabs button.active { background: var(--adm-accent-soft); border-color: var(--adm-accent); color: var(--adm-accent); }
+.adm-billing-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; margin-bottom: 16px; }
+.adm-billing-kpi { background: var(--adm-surface-alt); border: 1px solid var(--adm-border); border-radius: 4px; padding: 14px 16px; display: flex; flex-direction: column; gap: 4px; }
+.adm-billing-kpi span { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--adm-muted); font-weight: 700; }
+.adm-billing-kpi strong { font-size: 20px; }
+.adm-row-clickable { cursor: pointer; }
+.adm-row-clickable:hover td { background: var(--adm-surface-alt); }
+.adm-progress-bar-inline { height: 5px; background: var(--adm-border); border-radius: 999px; overflow: hidden; margin-top: 6px; max-width: 140px; }
+.adm-progress-bar-inline > div { height: 100%; background: var(--adm-accent); }
 
 .adm-field input:focus,
 .adm-field textarea:focus,

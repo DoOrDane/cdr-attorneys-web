@@ -35,6 +35,7 @@ export interface PortalMatterSummary {
   leadAttorney: string;
   nextMilestoneTitle: string;
   nextMilestoneDate: string | null;
+  messagingEnabled: boolean;
   updatedAt: string;
   pendingFicaCount: number;
   pendingSignatureCount: number;
@@ -150,6 +151,7 @@ export interface PortalMatterDetail {
   summary: string;
   nextMilestoneTitle: string;
   nextMilestoneDate: string | null;
+  messagingEnabled: boolean;
   updatedAt: string;
   assignedTeam: PortalTeamMember[];
   retention: PortalRetentionSummary;

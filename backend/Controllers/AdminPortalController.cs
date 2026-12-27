@@ -79,7 +79,8 @@ public class AdminPortalController(
         string? Summary,
         string? NextMilestoneTitle,
         DateTime? NextMilestoneDate,
-        int? RetentionDays);
+        int? RetentionDays,
+        bool MessagingEnabled = false);
 
     public record UpdateMatterRequest(
         string Title,
@@ -89,7 +90,10 @@ public class AdminPortalController(
         int? LeadAttorneyUserId,
         string? Summary,
         string? NextMilestoneTitle,
-        DateTime? NextMilestoneDate);
+        DateTime? NextMilestoneDate,
+        bool? MessagingEnabled = null);
+
+    public record ToggleMessagingRequest(bool Enabled);
 
     public record AssignTeamMemberRequest(
         int UserId,
@@ -135,6 +139,7 @@ public class AdminPortalController(
     private string CurrentName => CurrentAuth?.User.FullName ?? CurrentEmail;
     private bool HasFirmOversight => CurrentAuth?.User.IsSuperUser == true || CurrentAuth?.Permissions.Contains(Permissions.PortalOversight) == true;
     private bool HasPurgePermission => CurrentAuth?.User.IsSuperUser == true || CurrentAuth?.Permissions.Contains(Permissions.PortalPurge) == true;
+    private bool HasMessagePermission => CurrentAuth?.User.IsSuperUser == true || CurrentAuth?.Permissions.Contains(Permissions.PortalMessage) == true;
     private string ClientIp => Request.Headers["CF-Connecting-IP"].FirstOrDefault() ?? HttpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
 
     private async Task WriteAuditAsync(string action, string entityType, string entityId, string details)
@@ -187,17 +192,29 @@ public class AdminPortalController(
     {
         if (HasFirmOversight)
         {
-            return (null, new MatterCapabilities(
+            var oversightCaps = new MatterCapabilities(
                 CanViewDocuments: true,
                 CanUploadDocuments: true,
                 CanManageFica: true,
                 CanRequestSignatures: true,
-                CanMessageClient: true,
+                CanMessageClient: HasMessagePermission,
                 CanManageLedger: true,
                 CanManageTeam: true,
                 CanEditMatter: true,
                 CanPurge: HasPurgePermission,
-                MyRole: CurrentAuth?.User.IsSuperUser == true ? "Super Admin (Firm Oversight)" : "Managing Partner (Oversight)"));
+                MyRole: CurrentAuth?.User.IsSuperUser == true ? "Super Admin (Firm Oversight)" : "Managing Partner (Oversight)");
+            if (cap == MatterCapability.MessageClient && !oversightCaps.CanMessageClient)
+            {
+                await WriteAuditAsync(
+                    "MATTER_CAPABILITY_DENIED",
+                    "LegalMatter",
+                    matterId.ToString(),
+                    "Oversight role lacks explicit 'portal:message' permission");
+                return (
+                    StatusCode(StatusCodes.Status403Forbidden, new { message = "Access denied: explicit 'portal:message' role permission is required for secure messaging." }),
+                    oversightCaps);
+            }
+            return (null, oversightCaps);
         }
 
         var a = await GetActiveAssignmentAsync(matterId, CurrentUserId);
@@ -218,7 +235,7 @@ public class AdminPortalController(
             CanUploadDocuments: a.CanUploadDocuments,
             CanManageFica: a.CanManageFica,
             CanRequestSignatures: a.CanRequestSignatures,
-            CanMessageClient: a.CanMessageClient,
+            CanMessageClient: HasMessagePermission && a.CanMessageClient,
             CanManageLedger: a.CanManageLedger,
             CanManageTeam: a.CanManageTeam,
             CanEditMatter: a.MatterRole == "Lead Attorney" || a.CanManageTeam || a.CanManageFica,
@@ -565,6 +582,7 @@ public class AdminPortalController(
                 m.Summary,
                 m.NextMilestoneTitle,
                 m.NextMilestoneDate,
+                m.MessagingEnabled,
                 m.CreatedAt,
                 m.UpdatedAt,
                 m.ResolvedAtUtc,
@@ -648,6 +666,7 @@ public class AdminPortalController(
             Summary = request.Summary?.Trim() ?? string.Empty,
             NextMilestoneTitle = request.NextMilestoneTitle?.Trim() ?? "Complete FICA verification & sign mandate",
             NextMilestoneDate = request.NextMilestoneDate ?? now.AddDays(7),
+            MessagingEnabled = request.MessagingEnabled,
             RetentionDays = Math.Clamp(request.RetentionDays ?? 1825, 0, 3650),
             CreatedAt = now,
             UpdatedAt = now
@@ -662,7 +681,7 @@ public class AdminPortalController(
             CanUploadDocuments = true,
             CanManageFica = true,
             CanRequestSignatures = true,
-            CanMessageClient = true,
+            CanMessageClient = false, // Opt-in only: must be explicitly assigned
             CanManageLedger = true,
             CanManageTeam = true,
             AccessStartsAtUtc = now,
@@ -703,7 +722,7 @@ public class AdminPortalController(
         await WriteAuditAsync("MATTER_CREATED", "LegalMatter", matter.Id.ToString(), $"Opened {matter.ReferenceNumber} for {client.Email} (lead={leadUser.Email})");
 
         matter.Client = client;
-        var caps = new MatterCapabilities(true, true, true, true, true, true, true, true, HasPurgePermission, HasFirmOversight ? "Oversight" : "Lead Attorney");
+        var caps = new MatterCapabilities(true, true, true, true, HasMessagePermission && !HasFirmOversight ? false : HasMessagePermission, true, true, true, HasPurgePermission, HasFirmOversight ? "Oversight" : "Lead Attorney");
         return Created($"/api/admin/portal/matters/{matter.Id}", MapMatterDetail(matter, caps));
     }
 
@@ -724,6 +743,10 @@ public class AdminPortalController(
         matter.Summary = request.Summary?.Trim() ?? string.Empty;
         matter.NextMilestoneTitle = request.NextMilestoneTitle?.Trim() ?? string.Empty;
         matter.NextMilestoneDate = request.NextMilestoneDate;
+        if (request.MessagingEnabled.HasValue && (HasFirmOversight || caps.CanManageTeam || caps.CanEditMatter))
+        {
+            matter.MessagingEnabled = request.MessagingEnabled.Value;
+        }
 
         if (request.LeadAttorneyUserId.HasValue && request.LeadAttorneyUserId.Value != matter.LeadAttorneyUserId)
         {
@@ -1491,9 +1514,31 @@ public class AdminPortalController(
         return Ok(new { sig.Id, sig.Title, sig.Status, sig.SigningUrl, sig.SignedAt });
     }
 
+    // ---- Secure Messaging Opt-In Toggle ----
+    [HttpPut("matters/{id:int}/messaging")]
+    [RequirePermission(Permissions.PortalUpdate)]
+    public async Task<IActionResult> ToggleMessaging(int id, [FromBody] ToggleMessagingRequest request)
+    {
+        var (denied, caps) = await AuthorizeMatterAsync(id, MatterCapability.ViewMatter);
+        if (denied is not null) return denied;
+        if (!HasFirmOversight && !caps.CanManageTeam && !caps.CanEditMatter)
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Only Firm Oversight, a Team Manager, or Lead Attorney can toggle secure messaging." });
+
+        var matter = await db.LegalMatters.FindAsync(id);
+        if (matter is null) return NotFound(new { message = "Matter not found." });
+        if (matter.DataPurgedAtUtc.HasValue)
+            return BadRequest(new { message = "Matter data has been purged under POPIA/GDPR." });
+
+        matter.MessagingEnabled = request.Enabled;
+        matter.UpdatedAt = DateTime.UtcNow;
+        await db.SaveChangesAsync();
+        await WriteAuditAsync("MATTER_MESSAGING_TOGGLED", "LegalMatter", matter.Id.ToString(), $"{matter.ReferenceNumber}: messagingEnabled={matter.MessagingEnabled}");
+        return Ok(new { matter.Id, matter.MessagingEnabled });
+    }
+
     // ---- Messages ----
     [HttpPost("matters/{id:int}/messages")]
-    [RequirePermission(Permissions.PortalUpdate)]
+    [RequirePermission(Permissions.PortalMessage)]
     public async Task<IActionResult> PostMessage(int id, [FromBody] PostMessageRequest request)
     {
         var (denied, _) = await AuthorizeMatterAsync(id, MatterCapability.MessageClient);
@@ -1503,6 +1548,8 @@ public class AdminPortalController(
         if (matter is null) return NotFound(new { message = "Matter not found." });
         if (matter.DataPurgedAtUtc.HasValue)
             return BadRequest(new { message = "Matter data has been purged under POPIA/GDPR." });
+        if (!matter.MessagingEnabled)
+            return StatusCode(StatusCodes.Status403Forbidden, new { message = "Secure messaging is disabled on this matter. Enable messaging on the matter first." });
         if (string.IsNullOrWhiteSpace(request.Body)) return BadRequest(new { message = "Message body cannot be empty." });
 
         var msg = new MatterMessage
@@ -1628,7 +1675,7 @@ public class AdminPortalController(
             .Sum(e => e.AmountZar);
 
         var showDocs = caps.CanViewDocuments;
-        var showMessages = caps.CanMessageClient || caps.CanViewDocuments;
+        var showMessages = caps.CanMessageClient;
 
         return new
         {
@@ -1653,6 +1700,7 @@ public class AdminPortalController(
             matter.Summary,
             matter.NextMilestoneTitle,
             matter.NextMilestoneDate,
+            matter.MessagingEnabled,
             matter.CreatedAt,
             matter.UpdatedAt,
             MyCapabilities = new

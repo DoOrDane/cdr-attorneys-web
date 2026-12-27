@@ -39,6 +39,7 @@ public class LegalMatter
     public string Summary { get; set; } = string.Empty;
     public string NextMilestoneTitle { get; set; } = string.Empty;
     public DateTime? NextMilestoneDate { get; set; }
+    public bool MessagingEnabled { get; set; } = false;
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 

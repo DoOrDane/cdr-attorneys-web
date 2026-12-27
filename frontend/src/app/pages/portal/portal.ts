@@ -478,7 +478,7 @@ const VAULT_FOLDERS = [
                             }
                             <div class="pt-counsel-links">
                               <a href="tel:+27813277331" class="pt-btn pt-btn-outline pt-btn-full">Call 081 327 7331</a>
-                              @if (!matter.retention?.dataPurgedAtUtc) {
+                              @if (matter.messagingEnabled && !matter.retention?.dataPurgedAtUtc) {
                                 <button type="button" class="pt-btn pt-btn-primary pt-btn-full" (click)="matterTab.set('messages')">
                                   Send Secure Message
                                 </button>
@@ -675,37 +675,57 @@ const VAULT_FOLDERS = [
                     <!-- MESSAGES -->
                     @if (matterTab() === 'messages') {
                       <div class="pt-card">
-                        <h3>Secure Matter Messages</h3>
-                        <p class="pt-muted">Keep confidential case discussions inside your encrypted portal instead of unencrypted email.</p>
-
-                        <div class="pt-msg-thread">
-                          @if (matter.messages.length === 0) {
-                            <p class="pt-muted">No messages yet. Start a secure conversation with {{ matter.leadAttorney }} below.</p>
-                          } @else {
-                            @for (msg of matter.messages; track msg.id) {
-                              <div class="pt-msg" [class.pt-msg-client]="msg.senderRole === 'Client'">
-                                <div class="pt-msg-head">
-                                  <strong>{{ msg.senderName }}</strong>
-                                  <span>{{ msg.senderRole }} &middot; {{ msg.createdAt | date: 'short' }}</span>
-                                </div>
-                                <p>{{ msg.body }}</p>
-                              </div>
-                            }
-                          }
+                        <div class="pt-card-head" style="margin-bottom: 10px;">
+                          <div>
+                            <h3>Secure Matter Messages</h3>
+                            <p class="pt-muted">Keep confidential case discussions inside your encrypted portal instead of unencrypted email.</p>
+                          </div>
+                          <span class="pt-pill" [class.pt-pill-ok]="matter.messagingEnabled">
+                            {{ matter.messagingEnabled ? 'Enabled' : 'Disabled' }}
+                          </span>
                         </div>
 
-                        <form (ngSubmit)="submitMessage(matter.id)" class="pt-msg-form">
-                          <textarea
-                            rows="3"
-                            [(ngModel)]="messageDraft"
-                            name="messageDraft"
-                            placeholder="Write a confidential message to your attorney…"
-                            required
-                          ></textarea>
-                          <button type="submit" class="pt-btn pt-btn-primary" [disabled]="busy() || !messageDraft.trim()">
-                            Send Message
-                          </button>
-                        </form>
+                        @if (matter.retention?.dataPurgedAtUtc) {
+                          <p class="pt-muted">Message history was erased in accordance with POPIA/UK GDPR data retention.</p>
+                        } @else if (!matter.messagingEnabled) {
+                          <div class="pt-action-row">
+                            <div>
+                              <strong>Secure messaging is not enabled on this matter</strong>
+                              <p class="pt-muted" style="margin-top: 4px;">
+                                For confidentiality and access governance, portal messaging is disabled by default until explicitly enabled by your assigned attorney. Call <a href="tel:+27813277331" style="color: var(--accent-brass);">081 327 7331</a> or email <a href="mailto:info@deroseattorneys.co.za" style="color: var(--accent-brass);">info&#64;deroseattorneys.co.za</a> to request access.
+                              </p>
+                            </div>
+                          </div>
+                        } @else {
+                          <div class="pt-msg-thread">
+                            @if (matter.messages.length === 0) {
+                              <p class="pt-muted">No messages yet. Start a secure conversation with {{ matter.leadAttorney || 'your legal team' }} below.</p>
+                            } @else {
+                              @for (msg of matter.messages; track msg.id) {
+                                <div class="pt-msg" [class.pt-msg-client]="msg.senderRole === 'Client'">
+                                  <div class="pt-msg-head">
+                                    <strong>{{ msg.senderName }}</strong>
+                                    <span>{{ msg.senderRole }} &middot; {{ msg.createdAt | date: 'short' }}</span>
+                                  </div>
+                                  <p>{{ msg.body }}</p>
+                                </div>
+                              }
+                            }
+                          </div>
+
+                          <form (ngSubmit)="submitMessage(matter.id)" class="pt-msg-form">
+                            <textarea
+                              rows="3"
+                              [(ngModel)]="messageDraft"
+                              name="messageDraft"
+                              placeholder="Write a confidential message to your attorney…"
+                              required
+                            ></textarea>
+                            <button type="submit" class="pt-btn pt-btn-primary" [disabled]="busy() || !messageDraft.trim()">
+                              Send Message
+                            </button>
+                          </form>
+                        }
                       </div>
                     }
 
@@ -1333,6 +1353,11 @@ export class PortalComponent implements OnInit {
       },
       error: (err) => {
         this.busy.set(false);
+        if (err?.status === 404) {
+          this.loadDashboard();
+          this.notify('error', 'This matter list was out of date and has been refreshed. Please try again.');
+          return;
+        }
         this.notify('error', err?.error?.message || 'Could not send message.');
       },
     });
