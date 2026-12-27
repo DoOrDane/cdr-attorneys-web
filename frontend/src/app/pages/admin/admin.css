@@ -174,6 +174,7 @@
 
 .adm-field input,
 .adm-field textarea,
+.adm-field select,
 .adm-copy-row textarea,
 .adm-search {
   width: 100%;
@@ -185,6 +186,18 @@
   font-family: inherit;
   font-size: 14px;
 }
+
+.adm-alerts-grid { display: grid; gap: 10px; margin: 14px 0; }
+.adm-alert-card { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; padding: 12px 16px; border: 1px solid var(--adm-border); border-left: 4px solid var(--adm-accent); border-radius: 4px; background: var(--adm-surface); }
+.adm-alert-danger { border-left-color: #c94a4a; }
+.adm-alert-warn { border-left-color: #d49b27; }
+.adm-team-assign-box { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--adm-border); }
+.adm-team-assign-box h5, .adm-purge-box h5 { margin: 0 0 10px; font-size: 13.5px; }
+.adm-cap-row { display: flex; flex-wrap: wrap; gap: 14px; margin: 10px 0; }
+.adm-retention-meta { display: flex; flex-wrap: wrap; gap: 16px; font-size: 13px; margin-top: 8px; }
+.adm-card-danger { border-color: #c94a4a; }
+.adm-purge-box { margin-top: 14px; padding: 12px 14px; border: 1px solid #c94a4a; border-radius: 4px; background: rgba(201, 74, 74, 0.08); }
+.adm-gov-perms { margin-top: 14px; padding: 12px; border: 1px solid var(--adm-border); border-radius: 4px; background: var(--adm-surface-alt); }
 
 .adm-field input:focus,
 .adm-field textarea:focus,

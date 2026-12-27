@@ -33,19 +33,56 @@ public class LegalMatter
     public string PracticeArea { get; set; } = string.Empty;
     public string Status { get; set; } = "Onboarding & FICA";
     public int ProgressPercent { get; set; } = 10;
-    public string LeadAttorney { get; set; } = "Chad De Rose";
+    public string LeadAttorney { get; set; } = string.Empty;
+    public int? LeadAttorneyUserId { get; set; }
+    public User? LeadAttorneyUser { get; set; }
     public string Summary { get; set; } = string.Empty;
     public string NextMilestoneTitle { get; set; } = string.Empty;
     public DateTime? NextMilestoneDate { get; set; }
     public DateTime CreatedAt { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedAt { get; set; } = DateTime.UtcNow;
 
+    // POPIA s14 / UK GDPR Art 5(1)(e) retention & erasure lifecycle
+    public DateTime? ResolvedAtUtc { get; set; }
+    public DateTime? BillsSettledAtUtc { get; set; }
+    public int RetentionDays { get; set; } = 1825;
+    public DateTime? RetentionExpiresAtUtc { get; set; }
+    public string RetentionPolicyNote { get; set; } = "POPIA s14 / UK GDPR Art 5(1)(e) — statutory retention period after resolution & bill settlement";
+    public DateTime? DataPurgedAtUtc { get; set; }
+    public string DataPurgedByEmail { get; set; } = string.Empty;
+    public string PurgeReason { get; set; } = string.Empty;
+
+    public List<MatterTeamAssignment> TeamAssignments { get; set; } = [];
     public List<MatterMilestone> Milestones { get; set; } = [];
     public List<MatterFicaItem> FicaItems { get; set; } = [];
     public List<EncryptedDocument> Documents { get; set; } = [];
     public List<SignatureRequest> Signatures { get; set; } = [];
     public List<MatterMessage> Messages { get; set; } = [];
     public List<MatterLedgerEntry> LedgerEntries { get; set; } = [];
+}
+
+public class MatterTeamAssignment
+{
+    public int Id { get; set; }
+    public int MatterId { get; set; }
+    public LegalMatter Matter { get; set; } = null!;
+    public int UserId { get; set; }
+    public User User { get; set; } = null!;
+    public string MatterRole { get; set; } = "Paralegal"; // Lead Attorney | Co-Chair / Co-Counsel | Paralegal | Candidate Attorney | Billing Clerk | Read-Only Observer
+    public bool CanViewDocuments { get; set; }
+    public bool CanUploadDocuments { get; set; }
+    public bool CanManageFica { get; set; }
+    public bool CanRequestSignatures { get; set; }
+    public bool CanMessageClient { get; set; }
+    public bool CanManageLedger { get; set; }
+    public bool CanManageTeam { get; set; }
+    public DateTime AccessStartsAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? AccessExpiresAtUtc { get; set; }
+    public string AssignedByEmail { get; set; } = string.Empty;
+    public DateTime AssignedAtUtc { get; set; } = DateTime.UtcNow;
+    public DateTime? RevokedAtUtc { get; set; }
+    public string RevokedByEmail { get; set; } = string.Empty;
+    public string Notes { get; set; } = string.Empty;
 }
 
 public class MatterMilestone

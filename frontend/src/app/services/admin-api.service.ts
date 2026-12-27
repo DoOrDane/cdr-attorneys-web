@@ -88,6 +88,79 @@ export interface AdminPortalMatterSummary {
   documentCount: number;
   pendingFicaCount: number;
   pendingSignatureCount: number;
+  leadAttorneyUserId: number | null;
+  resolvedAtUtc: string | null;
+  billsSettledAtUtc: string | null;
+  retentionDays: number;
+  retentionExpiresAtUtc: string | null;
+  dataPurgedAtUtc: string | null;
+  teamCount: number;
+  myRole: string;
+}
+
+export interface PortalStaffUser {
+  id: number;
+  fullName: string;
+  email: string;
+  isSuperUser: boolean;
+  roles: string[];
+}
+
+export interface MatterCapabilities {
+  canViewDocuments: boolean;
+  canUploadDocuments: boolean;
+  canManageFica: boolean;
+  canRequestSignatures: boolean;
+  canMessageClient: boolean;
+  canManageLedger: boolean;
+  canManageTeam: boolean;
+  canEditMatter: boolean;
+  canPurge: boolean;
+  myRole: string;
+}
+
+export interface MatterTeamAssignmentItem {
+  id: number;
+  matterId: number;
+  userId: number;
+  userName: string;
+  userEmail: string;
+  matterRole: string;
+  canViewDocuments: boolean;
+  canUploadDocuments: boolean;
+  canManageFica: boolean;
+  canRequestSignatures: boolean;
+  canMessageClient: boolean;
+  canManageLedger: boolean;
+  canManageTeam: boolean;
+  accessStartsAtUtc: string;
+  accessExpiresAtUtc: string | null;
+  assignedByEmail: string;
+  assignedAtUtc: string;
+  revokedAtUtc: string | null;
+  revokedByEmail: string;
+  notes: string;
+  isActive: boolean;
+  isExpired: boolean;
+}
+
+export interface MatterRetentionDetail {
+  resolvedAtUtc: string | null;
+  billsSettledAtUtc: string | null;
+  retentionDays: number;
+  retentionExpiresAtUtc: string | null;
+  retentionPolicyNote: string;
+  dataPurgedAtUtc: string | null;
+  dataPurgedByEmail: string;
+  purgeReason: string;
+  isPurgeDue: boolean;
+}
+
+export interface RetentionAlertsResponse {
+  purgeDueMatters: { id: number; referenceNumber: string; title: string; clientName: string; resolvedAtUtc: string; billsSettledAtUtc: string; retentionExpiresAtUtc: string; retentionDays: number }[];
+  awaitingSettlementMatters: { id: number; referenceNumber: string; title: string; clientName: string; resolvedAtUtc: string; retentionDays: number }[];
+  upcomingPurgeMatters: { id: number; referenceNumber: string; title: string; clientName: string; retentionExpiresAtUtc: string; retentionDays: number }[];
+  expiringAssignments: { id: number; matterId: number; matterReference: string; matterTitle: string; userName: string; userEmail: string; matterRole: string; accessExpiresAtUtc: string }[];
 }
 
 export interface AdminPortalMatterDetail {
@@ -100,10 +173,14 @@ export interface AdminPortalMatterDetail {
   status: string;
   progressPercent: number;
   leadAttorney: string;
+  leadAttorneyUserId: number | null;
   summary: string;
   nextMilestoneTitle: string;
   nextMilestoneDate: string | null;
   updatedAt: string;
+  myCapabilities: MatterCapabilities;
+  retention: MatterRetentionDetail;
+  teamAssignments: MatterTeamAssignmentItem[];
   milestones: { id: number; title: string; description: string; eventDate: string; isCompleted: boolean; isClientVisible: boolean; createdByEmail: string }[];
   ficaItems: { id: number; requirementName: string; status: string; notes: string; linkedDocumentId: number | null; updatedAt: string }[];
   documents: { id: number; originalFileName: string; contentType: string; sizeBytes: number; sha256Hash: string; category: string; folder: string; isClientVisible: boolean; uploadedByRole: string; uploadedByName: string; uploadedAt: string }[];
@@ -479,12 +556,55 @@ export class AdminApiService {
     practiceArea?: string;
     status?: string;
     progressPercent?: number;
-    leadAttorney?: string;
+    leadAttorneyUserId: number;
     summary?: string;
     nextMilestoneTitle?: string;
     nextMilestoneDate?: string | null;
+    retentionDays?: number;
   }): Observable<AdminPortalMatterDetail> {
     return this.http.post<AdminPortalMatterDetail>('/api/admin/portal/matters', payload, { headers: this.headers() });
+  }
+
+  getPortalStaff(): Observable<PortalStaffUser[]> {
+    return this.http.get<PortalStaffUser[]>('/api/admin/portal/staff', { headers: this.headers() });
+  }
+
+  assignMatterTeam(matterId: number, payload: {
+    userId: number;
+    matterRole: string;
+    canViewDocuments: boolean;
+    canUploadDocuments: boolean;
+    canManageFica: boolean;
+    canRequestSignatures: boolean;
+    canMessageClient: boolean;
+    canManageLedger: boolean;
+    canManageTeam: boolean;
+    accessDurationDays?: number | null;
+    accessExpiresAtUtc?: string | null;
+    notes?: string;
+  }): Observable<MatterTeamAssignmentItem> {
+    return this.http.post<MatterTeamAssignmentItem>(`/api/admin/portal/matters/${matterId}/team`, payload, { headers: this.headers() });
+  }
+
+  revokeMatterTeam(assignmentId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/team/${assignmentId}`, { headers: this.headers() });
+  }
+
+  updateMatterRetention(matterId: number, payload: {
+    markResolved?: boolean;
+    markBillsSettled?: boolean;
+    retentionDays?: number;
+    retentionPolicyNote?: string;
+  }): Observable<unknown> {
+    return this.http.put(`/api/admin/portal/matters/${matterId}/retention`, payload, { headers: this.headers() });
+  }
+
+  getRetentionAlerts(): Observable<RetentionAlertsResponse> {
+    return this.http.get<RetentionAlertsResponse>('/api/admin/portal/retention-alerts', { headers: this.headers() });
+  }
+
+  purgeMatterData(matterId: number, confirmReference: string, reason: string): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/purge-data`, { confirmReference, reason }, { headers: this.headers() });
   }
 
   updatePortalMatter(id: number, payload: Record<string, unknown>): Observable<unknown> {

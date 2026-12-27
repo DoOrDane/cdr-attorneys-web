@@ -216,19 +216,75 @@ const VAULT_FOLDERS = [
                 <span class="pt-kpi-label">Active Matters</span>
                 <strong class="pt-kpi-val">{{ dash.summary.activeMatters }}</strong>
               </div>
-              <div class="pt-kpi-card" [class.pt-kpi-accent]="dash.summary.pendingFica > 0">
+              <button type="button" class="pt-kpi-card pt-kpi-btn" [class.pt-kpi-accent]="dash.summary.pendingFica > 0" (click)="matterTab.set('fica')">
                 <span class="pt-kpi-label">FICA Actions</span>
                 <strong class="pt-kpi-val">{{ dash.summary.pendingFica }}</strong>
-              </div>
-              <div class="pt-kpi-card" [class.pt-kpi-accent]="dash.summary.pendingSignatures > 0">
+              </button>
+              <button type="button" class="pt-kpi-card pt-kpi-btn" [class.pt-kpi-accent]="dash.summary.pendingSignatures > 0" (click)="matterTab.set('signatures')">
                 <span class="pt-kpi-label">Awaiting Signature</span>
                 <strong class="pt-kpi-val">{{ dash.summary.pendingSignatures }}</strong>
-              </div>
-              <div class="pt-kpi-card">
+              </button>
+              <button type="button" class="pt-kpi-card pt-kpi-btn" (click)="matterTab.set('vault')">
                 <span class="pt-kpi-label">Encrypted Files</span>
                 <strong class="pt-kpi-val">{{ dash.summary.totalDocuments }}</strong>
-              </div>
+              </button>
             </section>
+
+            <!-- ACTION-FIRST LANDING CHECKLIST -->
+            @if (dash.matters.length > 0) {
+              @if (dash.actionItems.length > 0) {
+                <section class="pt-card pt-action-banner" aria-label="Actions required from you">
+                  <div class="pt-card-head" style="margin-bottom: 12px;">
+                    <div>
+                      <span class="pt-eyebrow">What We Need From You Right Now</span>
+                      <h3>{{ dash.actionItems.length }} outstanding {{ dash.actionItems.length === 1 ? 'action' : 'actions' }}</h3>
+                      <p class="pt-muted">Complete the items below directly — no hunting through menus.</p>
+                    </div>
+                  </div>
+                  <div class="pt-action-list">
+                    @for (ai of dash.actionItems; track ai.kind + '-' + ai.itemId) {
+                      <div class="pt-action-row" [class.pt-action-urgent]="ai.status === 'ActionRequired'">
+                        <div>
+                          <div class="pt-fica-meta" style="margin: 0 0 4px;">
+                            <span class="pt-pill" [class.pt-pill-warn]="ai.status === 'ActionRequired'" [class.pt-pill-lg]="ai.kind === 'signature'">
+                              {{ ai.kind === 'signature' ? 'E-Signature' : (ai.status === 'ActionRequired' ? 'Re-Upload Needed' : 'FICA Document') }}
+                            </span>
+                            <span class="pt-muted">{{ ai.matterReference }} &middot; {{ ai.matterTitle }}</span>
+                          </div>
+                          <strong>{{ ai.title }}</strong>
+                          @if (ai.notes) {
+                            <div class="pt-muted" style="font-size: 12.5px;">{{ ai.notes }}</div>
+                          }
+                        </div>
+                        <div class="pt-topbar-actions">
+                          @if (ai.kind === 'fica') {
+                            <label class="pt-btn pt-btn-primary pt-btn-sm pt-file-btn">
+                              {{ uploading() ? 'Uploading…' : 'Upload Now' }}
+                              <input
+                                type="file"
+                                accept=".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.txt"
+                                hidden
+                                [disabled]="uploading()"
+                                (change)="onUploadActionItem($event, ai.matterId, ai.itemId)"
+                              />
+                            </label>
+                          } @else {
+                            <button type="button" class="pt-btn pt-btn-primary pt-btn-sm" (click)="openSignatureFromAction(ai.matterId, ai.itemId)">
+                              Review &amp; Sign &rarr;
+                            </button>
+                          }
+                        </div>
+                      </div>
+                    }
+                  </div>
+                </section>
+              } @else {
+                <section class="pt-card pt-all-clear">
+                  <span class="pt-pill pt-pill-ok">All Caught Up</span>
+                  <span class="pt-muted">There are no outstanding FICA documents or signatures waiting on you right now.</span>
+                </section>
+              }
+            }
 
             @if (dash.matters.length === 0) {
               <section class="pt-card">
@@ -312,48 +368,142 @@ const VAULT_FOLDERS = [
 
                     <!-- OVERVIEW -->
                     @if (matterTab() === 'overview') {
-                      <div class="pt-two-col">
-                        <div class="pt-card">
-                          <h3>Matter Summary</h3>
-                          <p class="pt-body">{{ matter.summary || 'Your attorney will post regular executive updates on this matter here.' }}</p>
+                      @if (matter.retention?.dataPurgedAtUtc) {
+                        <div class="pt-card pt-purged-banner" style="margin-bottom: 16px;">
+                          <span class="pt-pill pt-pill-warn">POPIA / UK GDPR Data Purged</span>
+                          <p class="pt-muted" style="margin-top: 6px;">
+                            Personal records, vault documents, and message history for this resolved matter were permanently erased on
+                            {{ matter.retention.dataPurgedAtUtc | date: 'mediumDate' }} in accordance with data-retention compliance.
+                          </p>
+                        </div>
+                      }
 
-                          <h3 style="margin-top: 24px;">Milestone Timeline</h3>
-                          @if (matter.milestones.length === 0) {
-                            <p class="pt-muted">No milestones published yet.</p>
-                          } @else {
-                            <ol class="pt-timeline">
-                              @for (ms of matter.milestones; track ms.id) {
-                                <li [class.done]="ms.isCompleted">
-                                  <div class="pt-tl-dot" aria-hidden="true"></div>
-                                  <div class="pt-tl-body">
-                                    <div class="pt-tl-head">
-                                      <strong>{{ ms.title }}</strong>
-                                      <span class="pt-muted">{{ ms.eventDate | date: 'mediumDate' }}</span>
+                      <div class="pt-two-col">
+                        <div class="pt-stack">
+                          @if (!matter.retention?.dataPurgedAtUtc) {
+                            <div class="pt-card pt-next-steps-card">
+                              <div class="pt-card-head" style="margin-bottom: 10px;">
+                                <div>
+                                  <span class="pt-eyebrow">Your Next Steps on This Matter</span>
+                                  <h3>Action Checklist</h3>
+                                </div>
+                                <span class="pt-pill" [class.pt-pill-ok]="pendingFicaCount(matter) === 0 && pendingSigCount(matter) === 0">
+                                  {{ verifiedFicaCount(matter) }} / {{ matter.ficaItems.length }} FICA Verified
+                                </span>
+                              </div>
+
+                              @if (pendingFicaItems(matter).length === 0 && pendingSignatures(matter).length === 0) {
+                                <p class="pt-muted">Everything requested for this matter is complete. Your legal team will notify you if anything else is needed.</p>
+                              } @else {
+                                <div class="pt-action-list">
+                                  @for (sig of pendingSignatures(matter); track sig.id) {
+                                    <div class="pt-action-row">
+                                      <div>
+                                        <span class="pt-pill pt-pill-lg">Signature Needed</span>
+                                        <div style="margin-top: 4px;"><strong>{{ sig.title }}</strong></div>
+                                      </div>
+                                      @if (sig.sourceDocumentId) {
+                                        <button type="button" class="pt-btn pt-btn-primary pt-btn-sm" (click)="openSignModal(sig)">Review &amp; Sign</button>
+                                      } @else {
+                                        <span class="pt-muted">Awaiting PDF</span>
+                                      }
                                     </div>
-                                    @if (ms.description) {
-                                      <p>{{ ms.description }}</p>
-                                    }
-                                  </div>
-                                </li>
+                                  }
+                                  @for (item of pendingFicaItems(matter); track item.id) {
+                                    <div class="pt-action-row" [class.pt-action-urgent]="item.status === 'ActionRequired'">
+                                      <div>
+                                        <span class="pt-pill" [class.pt-pill-warn]="item.status === 'ActionRequired'">{{ item.status === 'ActionRequired' ? 'Action Required' : 'FICA Outstanding' }}</span>
+                                        <div style="margin-top: 4px;"><strong>{{ item.requirementName }}</strong></div>
+                                        @if (item.notes) { <div class="pt-muted" style="font-size: 12.5px;">{{ item.notes }}</div> }
+                                      </div>
+                                      <label class="pt-btn pt-btn-outline pt-btn-sm pt-file-btn">
+                                        {{ uploading() ? 'Uploading…' : 'Upload Encrypted Copy' }}
+                                        <input
+                                          type="file"
+                                          accept=".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.txt"
+                                          hidden
+                                          [disabled]="uploading()"
+                                          (change)="onUploadFile($event, matter.id, 'FICA', 'FICA', item)"
+                                        />
+                                      </label>
+                                    </div>
+                                  }
+                                </div>
                               }
-                            </ol>
+                            </div>
                           }
+
+                          <div class="pt-card">
+                            <h3>Matter Summary</h3>
+                            <p class="pt-body">{{ matter.summary || 'Your attorney will post regular executive updates on this matter here.' }}</p>
+
+                            <h3 style="margin-top: 24px;">Milestone Timeline</h3>
+                            @if (matter.milestones.length === 0) {
+                              <p class="pt-muted">No milestones published yet.</p>
+                            } @else {
+                              <ol class="pt-timeline">
+                                @for (ms of matter.milestones; track ms.id) {
+                                  <li [class.done]="ms.isCompleted">
+                                    <div class="pt-tl-dot" aria-hidden="true"></div>
+                                    <div class="pt-tl-body">
+                                      <div class="pt-tl-head">
+                                        <strong>{{ ms.title }}</strong>
+                                        <span class="pt-muted">{{ ms.eventDate | date: 'mediumDate' }}</span>
+                                      </div>
+                                      @if (ms.description) {
+                                        <p>{{ ms.description }}</p>
+                                      }
+                                    </div>
+                                  </li>
+                                }
+                              </ol>
+                            }
+                          </div>
                         </div>
 
-                        <div class="pt-card pt-counsel-card">
-                          <span class="pt-eyebrow">Direct Attorney</span>
-                          <h3>{{ matter.leadAttorney }}</h3>
-                          <p class="pt-muted">De Rose Attorneys Inc.</p>
-                          <div class="pt-counsel-links">
-                            <a href="tel:+27813277331" class="pt-btn pt-btn-outline pt-btn-full">Call 081 327 7331</a>
-                            <button type="button" class="pt-btn pt-btn-primary pt-btn-full" (click)="matterTab.set('messages')">
-                              Send Secure Message
-                            </button>
+                        <div class="pt-stack">
+                          <div class="pt-card pt-counsel-card">
+                            <span class="pt-eyebrow">Your Legal Team</span>
+                            <h3>{{ matter.leadAttorney || 'Assigned Legal Team' }}</h3>
+                            <p class="pt-muted">De Rose Attorneys Inc.</p>
+                            @if (matter.assignedTeam && matter.assignedTeam.length > 0) {
+                              <ul class="pt-team-list">
+                                @for (tm of matter.assignedTeam; track tm.fullName + tm.matterRole) {
+                                  <li>
+                                    <strong>{{ tm.fullName }}</strong>
+                                    <span class="pt-muted">{{ tm.matterRole }}</span>
+                                  </li>
+                                }
+                              </ul>
+                            }
+                            <div class="pt-counsel-links">
+                              <a href="tel:+27813277331" class="pt-btn pt-btn-outline pt-btn-full">Call 081 327 7331</a>
+                              @if (!matter.retention?.dataPurgedAtUtc) {
+                                <button type="button" class="pt-btn pt-btn-primary pt-btn-full" (click)="matterTab.set('messages')">
+                                  Send Secure Message
+                                </button>
+                              }
+                            </div>
+                            <div class="pt-sec-note">
+                              <strong>Ethical Wall &amp; Encryption</strong>
+                              <p>Only your assigned legal team can view this matter. Files are malware-scanned, encrypted with AES-256-GCM, and verified with SHA-256.</p>
+                            </div>
                           </div>
-                          <div class="pt-sec-note">
-                            <strong>Security Guarantee</strong>
-                            <p>Every file is scanned for malware, encrypted at rest using AES-256-GCM, and verified with SHA-256 integrity checks.</p>
-                          </div>
+
+                          @if (matter.retention; as ret) {
+                            <div class="pt-card pt-ret-card">
+                              <span class="pt-eyebrow">POPIA &amp; UK GDPR Retention</span>
+                              @if (ret.dataPurgedAtUtc) {
+                                <p class="pt-muted">Records purged on <strong>{{ ret.dataPurgedAtUtc | date: 'mediumDate' }}</strong>.</p>
+                              } @else if (ret.retentionExpiresAtUtc) {
+                                <p class="pt-muted">Scheduled deletion review: <strong>{{ ret.retentionExpiresAtUtc | date: 'mediumDate' }}</strong> ({{ ret.retentionDays }} days post-settlement).</p>
+                              } @else if (ret.resolvedAtUtc) {
+                                <p class="pt-muted">Matter resolved {{ ret.resolvedAtUtc | date: 'mediumDate' }}. Retention countdown begins once final billing is settled.</p>
+                              } @else {
+                                <p class="pt-muted">Active matter. Data is retained for {{ ret.retentionDays }} days after resolution and final settlement, then queued for secure erasure.</p>
+                              }
+                            </div>
+                          }
                         </div>
                       </div>
                     }
@@ -716,7 +866,19 @@ const VAULT_FOLDERS = [
     .pt-sec-panel { margin-bottom: 20px; border-color: var(--accent-brass); }
     .pt-secret-code { display: inline-block; font-size: 15px; padding: 8px 12px; background: var(--bg-paper); border: 1px solid var(--accent-brass); border-radius: 4px; letter-spacing: 0.08em; }
     .pt-kpi-grid, .pt-billing-kpis { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin-bottom: 22px; }
-    .pt-kpi-card { background: var(--bg-surface); border: 1px solid var(--border-hairline); padding: 18px 20px; border-radius: 4px; display: flex; flex-direction: column; gap: 6px; }
+    .pt-kpi-card { background: var(--bg-surface); border: 1px solid var(--border-hairline); padding: 18px 20px; border-radius: 4px; display: flex; flex-direction: column; gap: 6px; text-align: left; font-family: inherit; }
+    .pt-kpi-btn { cursor: pointer; }
+    .pt-kpi-btn:hover { border-color: var(--accent-brass); }
+    .pt-action-banner { margin-bottom: 20px; border-color: var(--accent-brass); }
+    .pt-all-clear { margin-bottom: 20px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 14px 20px; }
+    .pt-action-list { display: flex; flex-direction: column; gap: 10px; }
+    .pt-action-row { display: flex; justify-content: space-between; align-items: center; gap: 14px; flex-wrap: wrap; padding: 12px 14px; border: 1px solid var(--border-hairline); border-radius: 4px; background: var(--bg-paper); }
+    .pt-action-urgent { border-color: #c94a4a; }
+    .pt-stack { display: flex; flex-direction: column; gap: 16px; }
+    .pt-next-steps-card { border-color: var(--accent-brass); }
+    .pt-purged-banner { border-color: #c94a4a; }
+    .pt-team-list { list-style: none; padding: 0; margin: 12px 0; display: flex; flex-direction: column; gap: 8px; }
+    .pt-team-list li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; border-bottom: 1px solid var(--border-hairline); padding-bottom: 6px; }
     .pt-kpi-accent { border-color: var(--accent-brass); }
     .pt-kpi-label { font-size: 11px; font-weight: 700; letter-spacing: 0.12em; text-transform: uppercase; color: var(--text-muted); }
     .pt-kpi-val { font-family: var(--font-serif); font-size: 28px; font-weight: 500; color: var(--text-primary); }
@@ -1177,11 +1339,62 @@ export class PortalComponent implements OnInit {
   }
 
   pendingFicaCount(m: PortalMatterDetail): number {
-    return m.ficaItems.filter((f) => f.status !== 'Verified').length;
+    return m.ficaItems.filter((f) => f.status !== 'Verified' && f.status !== 'Purged').length;
+  }
+
+  verifiedFicaCount(m: PortalMatterDetail): number {
+    return m.ficaItems.filter((f) => f.status === 'Verified').length;
+  }
+
+  pendingFicaItems(m: PortalMatterDetail): PortalFicaItem[] {
+    return m.ficaItems.filter((f) => f.status === 'ActionRequired' || f.status === 'Pending');
+  }
+
+  pendingSignatures(m: PortalMatterDetail): PortalSignature[] {
+    return m.signatures.filter((s) => s.status === 'Pending' || s.status === 'Viewed');
   }
 
   pendingSigCount(m: PortalMatterDetail): number {
-    return m.signatures.filter((s) => s.status === 'Pending' || s.status === 'Viewed').length;
+    return this.pendingSignatures(m).length;
+  }
+
+  onUploadActionItem(event: Event, matterId: number, ficaItemId: number): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    if (file.size > this.config().maxUploadMb * 1024 * 1024) {
+      this.notify('error', `File must be ${this.config().maxUploadMb} MB or smaller.`);
+      input.value = '';
+      return;
+    }
+    this.uploading.set(true);
+    this.portalApi.uploadDocument(matterId, file, 'FICA', 'FICA', ficaItemId).subscribe({
+      next: () => {
+        this.uploading.set(false);
+        input.value = '';
+        this.notify('success', 'FICA document scanned, encrypted, and uploaded.');
+        this.loadDashboard();
+      },
+      error: (err) => {
+        this.uploading.set(false);
+        input.value = '';
+        this.notify('error', err?.error?.message || 'Upload failed.');
+      },
+    });
+  }
+
+  openSignatureFromAction(matterId: number, sigId: number): void {
+    this.matterTab.set('signatures');
+    this.portalApi.getMatter(matterId).subscribe({
+      next: (detail) => {
+        this.selectedMatter.set(detail);
+        const sig = detail.signatures.find((s) => s.id === sigId);
+        if (sig && sig.sourceDocumentId) {
+          this.openSignModal(sig);
+        }
+      },
+      error: (err) => this.notify('error', err?.error?.message || 'Could not load matter.'),
+    });
   }
 
   formatSize(bytes: number): string {

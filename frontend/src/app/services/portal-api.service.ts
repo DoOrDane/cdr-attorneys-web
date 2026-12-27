@@ -39,6 +39,33 @@ export interface PortalMatterSummary {
   pendingFicaCount: number;
   pendingSignatureCount: number;
   visibleDocumentCount: number;
+  dataPurgedAtUtc?: string | null;
+}
+
+export interface PortalActionItem {
+  kind: 'fica' | 'signature';
+  matterId: number;
+  matterReference: string;
+  matterTitle: string;
+  itemId: number;
+  title: string;
+  status: string;
+  notes: string;
+  priority: number;
+}
+
+export interface PortalTeamMember {
+  fullName: string;
+  matterRole: string;
+}
+
+export interface PortalRetentionSummary {
+  resolvedAtUtc: string | null;
+  billsSettledAtUtc: string | null;
+  retentionDays: number;
+  retentionExpiresAtUtc: string | null;
+  retentionPolicyNote: string;
+  dataPurgedAtUtc: string | null;
 }
 
 export interface PortalDashboardResponse {
@@ -49,6 +76,7 @@ export interface PortalDashboardResponse {
     pendingSignatures: number;
     totalDocuments: number;
   };
+  actionItems: PortalActionItem[];
   matters: PortalMatterSummary[];
 }
 
@@ -123,6 +151,8 @@ export interface PortalMatterDetail {
   nextMilestoneTitle: string;
   nextMilestoneDate: string | null;
   updatedAt: string;
+  assignedTeam: PortalTeamMember[];
+  retention: PortalRetentionSummary;
   milestones: PortalMilestone[];
   ficaItems: PortalFicaItem[];
   documents: PortalDocument[];

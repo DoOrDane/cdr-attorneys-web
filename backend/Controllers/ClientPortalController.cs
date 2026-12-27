@@ -218,6 +218,7 @@ public class ClientPortalController(
         var client = await GetAuthenticatedClientAsync();
         if (client is null) return Unauthorized(new { message = "Please sign in to access your portal." });
 
+        var now = DateTime.UtcNow;
         var matters = await db.LegalMatters
             .AsNoTracking()
             .Where(m => m.ClientId == client.Id)
@@ -234,11 +235,75 @@ public class ClientPortalController(
                 m.NextMilestoneTitle,
                 m.NextMilestoneDate,
                 m.UpdatedAt,
+                m.DataPurgedAtUtc,
                 PendingFicaCount = m.FicaItems.Count(f => f.Status == "Pending" || f.Status == "ActionRequired"),
                 PendingSignatureCount = m.Signatures.Count(s => s.Status == "Pending" || s.Status == "Viewed"),
                 VisibleDocumentCount = m.Documents.Count(d => d.IsClientVisible)
             })
             .ToListAsync();
+
+        var activeMatterIds = matters.Where(m => m.DataPurgedAtUtc == null).Select(m => m.Id).ToList();
+        var matterLookup = matters.ToDictionary(m => m.Id);
+
+        var outstandingFica = await db.MatterFicaItems
+            .AsNoTracking()
+            .Where(f => activeMatterIds.Contains(f.MatterId) && (f.Status == "ActionRequired" || f.Status == "Pending"))
+            .ToListAsync();
+
+        var pendingSigs = await db.SignatureRequests
+            .AsNoTracking()
+            .Where(s => activeMatterIds.Contains(s.MatterId) && (s.Status == "Pending" || s.Status == "Viewed"))
+            .ToListAsync();
+
+        var actionItems = new List<object>();
+        foreach (var f in outstandingFica.Where(x => x.Status == "ActionRequired"))
+        {
+            var m = matterLookup[f.MatterId];
+            actionItems.Add(new
+            {
+                kind = "fica",
+                matterId = m.Id,
+                matterReference = m.ReferenceNumber,
+                matterTitle = m.Title,
+                itemId = f.Id,
+                title = f.RequirementName,
+                status = f.Status,
+                notes = f.Notes,
+                priority = 1
+            });
+        }
+        foreach (var s in pendingSigs)
+        {
+            var m = matterLookup[s.MatterId];
+            actionItems.Add(new
+            {
+                kind = "signature",
+                matterId = m.Id,
+                matterReference = m.ReferenceNumber,
+                matterTitle = m.Title,
+                itemId = s.Id,
+                title = s.Title,
+                status = s.Status,
+                notes = s.SourceDocumentId.HasValue ? "Ready to review & sign inside your portal" : "Awaiting document attachment from attorney",
+                priority = 2
+            });
+        }
+        foreach (var f in outstandingFica.Where(x => x.Status == "Pending"))
+        {
+            var m = matterLookup[f.MatterId];
+            actionItems.Add(new
+            {
+                kind = "fica",
+                matterId = m.Id,
+                matterReference = m.ReferenceNumber,
+                matterTitle = m.Title,
+                itemId = f.Id,
+                title = f.RequirementName,
+                status = f.Status,
+                notes = f.Notes,
+                priority = 3
+            });
+        }
 
         return Ok(new
         {
@@ -250,6 +315,7 @@ public class ClientPortalController(
                 pendingSignatures = matters.Sum(m => m.PendingSignatureCount),
                 totalDocuments = matters.Sum(m => m.VisibleDocumentCount)
             },
+            actionItems,
             matters
         });
     }
@@ -260,8 +326,10 @@ public class ClientPortalController(
         var client = await GetAuthenticatedClientAsync();
         if (client is null) return Unauthorized(new { message = "Please sign in." });
 
+        var now = DateTime.UtcNow;
         var matter = await db.LegalMatters
             .AsNoTracking()
+            .Include(m => m.TeamAssignments).ThenInclude(a => a.User)
             .Include(m => m.Milestones)
             .Include(m => m.FicaItems)
             .Include(m => m.Documents)
@@ -279,6 +347,13 @@ public class ClientPortalController(
             .Where(e => e.EntryType is "FeeBilled" or "Disbursement")
             .Sum(e => e.AmountZar);
 
+        var assignedTeam = matter.TeamAssignments
+            .Where(a => a.RevokedAtUtc == null && a.AccessStartsAtUtc <= now && (a.AccessExpiresAtUtc == null || a.AccessExpiresAtUtc > now))
+            .OrderByDescending(a => a.MatterRole == "Lead Attorney")
+            .ThenBy(a => a.User.FullName)
+            .Select(a => new { fullName = a.User.FullName, matterRole = a.MatterRole })
+            .ToList();
+
         return Ok(new
         {
             matter.Id,
@@ -292,6 +367,16 @@ public class ClientPortalController(
             matter.NextMilestoneTitle,
             matter.NextMilestoneDate,
             matter.UpdatedAt,
+            AssignedTeam = assignedTeam,
+            Retention = new
+            {
+                matter.ResolvedAtUtc,
+                matter.BillsSettledAtUtc,
+                matter.RetentionDays,
+                matter.RetentionExpiresAtUtc,
+                matter.RetentionPolicyNote,
+                matter.DataPurgedAtUtc
+            },
             Milestones = matter.Milestones
                 .Where(x => x.IsClientVisible)
                 .OrderByDescending(x => x.EventDate)
@@ -335,6 +420,7 @@ public class ClientPortalController(
 
         var matter = await db.LegalMatters.FirstOrDefaultAsync(m => m.Id == id && m.ClientId == client.Id);
         if (matter is null) return NotFound(new { message = "Matter not found." });
+        if (matter.DataPurgedAtUtc.HasValue) return BadRequest(new { message = "This matter's records have been purged under POPIA/UK GDPR." });
 
         if (file is null || file.Length == 0) return BadRequest(new { message = "Please select a file." });
         if (file.Length > MaxDocSizeBytes) return BadRequest(new { message = "File must be 50 MB or smaller." });
@@ -470,6 +556,7 @@ public class ClientPortalController(
             .FirstOrDefaultAsync(s => s.Id == sigId && s.Matter.ClientId == client.Id);
         if (sig is null) return NotFound(new { message = "Signature request not found." });
         if (sig.Status == "Signed") return BadRequest(new { message = "This document has already been signed." });
+        if (sig.Matter.DataPurgedAtUtc.HasValue) return BadRequest(new { message = "This matter's records have been purged under POPIA/UK GDPR." });
         if (!sig.SourceDocumentId.HasValue) return BadRequest(new { message = "No source PDF is attached to this request." });
 
         var sourceDoc = await db.EncryptedDocuments.FirstOrDefaultAsync(d => d.Id == sig.SourceDocumentId.Value && d.MatterId == sig.MatterId);
@@ -570,6 +657,7 @@ public class ClientPortalController(
 
         var matter = await db.LegalMatters.FirstOrDefaultAsync(m => m.Id == id && m.ClientId == client.Id);
         if (matter is null) return NotFound(new { message = "Matter not found." });
+        if (matter.DataPurgedAtUtc.HasValue) return BadRequest(new { message = "This matter's records have been purged under POPIA/UK GDPR." });
         if (string.IsNullOrWhiteSpace(request.Body)) return BadRequest(new { message = "Message cannot be empty." });
 
         var msg = new MatterMessage

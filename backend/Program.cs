@@ -200,6 +200,31 @@ static async Task EnsurePortalTablesAsync(AppDbContext db)
         """,
         """CREATE UNIQUE INDEX IF NOT EXISTS "IX_LegalMatters_ReferenceNumber" ON "LegalMatters" ("ReferenceNumber");""",
         """
+        CREATE TABLE IF NOT EXISTS "MatterTeamAssignments" (
+            "Id" INTEGER NOT NULL CONSTRAINT "PK_MatterTeamAssignments" PRIMARY KEY AUTOINCREMENT,
+            "MatterId" INTEGER NOT NULL,
+            "UserId" INTEGER NOT NULL,
+            "MatterRole" TEXT NOT NULL,
+            "CanViewDocuments" INTEGER NOT NULL,
+            "CanUploadDocuments" INTEGER NOT NULL,
+            "CanManageFica" INTEGER NOT NULL,
+            "CanRequestSignatures" INTEGER NOT NULL,
+            "CanMessageClient" INTEGER NOT NULL,
+            "CanManageLedger" INTEGER NOT NULL,
+            "CanManageTeam" INTEGER NOT NULL,
+            "AccessStartsAtUtc" TEXT NOT NULL,
+            "AccessExpiresAtUtc" TEXT NULL,
+            "AssignedByEmail" TEXT NOT NULL,
+            "AssignedAtUtc" TEXT NOT NULL,
+            "RevokedAtUtc" TEXT NULL,
+            "RevokedByEmail" TEXT NOT NULL DEFAULT '',
+            "Notes" TEXT NOT NULL DEFAULT '',
+            CONSTRAINT "FK_MatterTeamAssignments_LegalMatters_MatterId" FOREIGN KEY ("MatterId") REFERENCES "LegalMatters" ("Id") ON DELETE CASCADE,
+            CONSTRAINT "FK_MatterTeamAssignments_Users_UserId" FOREIGN KEY ("UserId") REFERENCES "Users" ("Id") ON DELETE CASCADE
+        );
+        """,
+        """CREATE INDEX IF NOT EXISTS "IX_MatterTeamAssignments_MatterId_UserId" ON "MatterTeamAssignments" ("MatterId", "UserId");""",
+        """
         CREATE TABLE IF NOT EXISTS "MatterMilestones" (
             "Id" INTEGER NOT NULL CONSTRAINT "PK_MatterMilestones" PRIMARY KEY AUTOINCREMENT,
             "MatterId" INTEGER NOT NULL,
@@ -354,7 +379,16 @@ static async Task EnsurePortalTablesAsync(AppDbContext db)
         ("SignatureRequests", "SourceDocumentId", "INTEGER NULL"),
         ("SignatureRequests", "SignedDocumentId", "INTEGER NULL"),
         ("SignatureRequests", "SignerIp", "TEXT NOT NULL DEFAULT ''"),
-        ("SignatureRequests", "VerificationCode", "TEXT NOT NULL DEFAULT ''")
+        ("SignatureRequests", "VerificationCode", "TEXT NOT NULL DEFAULT ''"),
+        ("LegalMatters", "LeadAttorneyUserId", "INTEGER NULL"),
+        ("LegalMatters", "ResolvedAtUtc", "TEXT NULL"),
+        ("LegalMatters", "BillsSettledAtUtc", "TEXT NULL"),
+        ("LegalMatters", "RetentionDays", "INTEGER NOT NULL DEFAULT 1825"),
+        ("LegalMatters", "RetentionExpiresAtUtc", "TEXT NULL"),
+        ("LegalMatters", "RetentionPolicyNote", "TEXT NOT NULL DEFAULT 'POPIA s14 / UK GDPR Art 5(1)(e) — statutory retention period after resolution & bill settlement'"),
+        ("LegalMatters", "DataPurgedAtUtc", "TEXT NULL"),
+        ("LegalMatters", "DataPurgedByEmail", "TEXT NOT NULL DEFAULT ''"),
+        ("LegalMatters", "PurgeReason", "TEXT NOT NULL DEFAULT ''")
     };
 
     var conn = db.Database.GetDbConnection();

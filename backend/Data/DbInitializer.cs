@@ -347,77 +347,94 @@ public static class DbInitializer
 
     private static async Task SeedRbacAsync(AppDbContext db, AuthService authService)
     {
-        if (!await db.Roles.AnyAsync())
+        var desiredRoles = new List<Role>
         {
-            db.Roles.AddRange(
-                new Role
-                {
-                    Name = "Super Admin",
-                    Description = "Full access to all blog, website copy, client portal, and user/RBAC management.",
-                    IsSystem = true,
-                    Permissions = [.. Permissions.All]
-                },
-                new Role
-                {
-                    Name = "Attorney",
-                    Description = "Can manage client portal matters, credentials, documents, e-signatures, blog, and website copy.",
-                    IsSystem = false,
-                    Permissions =
-                    [
-                        Permissions.PortalRead, Permissions.PortalCreate, Permissions.PortalUpdate, Permissions.PortalDelete,
-                        Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate,
-                        Permissions.ContentRead, Permissions.ContentUpdate
-                    ]
-                },
-                new Role
-                {
-                    Name = "Blog Editor",
-                    Description = "Can view, create, edit, and delete blog articles & resources.",
-                    IsSystem = false,
-                    Permissions = [Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate, Permissions.BlogDelete]
-                },
-                new Role
-                {
-                    Name = "Web Editor",
-                    Description = "Can view, create, and edit website copy and practice area wording.",
-                    IsSystem = false,
-                    Permissions = [Permissions.ContentRead, Permissions.ContentCreate, Permissions.ContentUpdate]
-                },
-                new Role
-                {
-                    Name = "Read-Only Auditor",
-                    Description = "Read-only access across blog articles, website copy, and user directory.",
-                    IsSystem = false,
-                    Permissions = [Permissions.BlogRead, Permissions.ContentRead, Permissions.UsersRead]
-                }
-            );
-            await db.SaveChangesAsync();
-        }
-        else
+            new()
+            {
+                Name = "Super Admin",
+                Description = "Full access to all blog, website copy, client portal (firm-wide oversight & purge), and user/RBAC management.",
+                IsSystem = true,
+                Permissions = [.. Permissions.All]
+            },
+            new()
+            {
+                Name = "Managing Partner",
+                Description = "Firm-wide portal oversight (all matters, team assignments, retention & POPIA/GDPR purge), blog, copy, and staff user management.",
+                IsSystem = false,
+                Permissions =
+                [
+                    Permissions.PortalRead, Permissions.PortalCreate, Permissions.PortalUpdate, Permissions.PortalDelete,
+                    Permissions.PortalOversight, Permissions.PortalPurge,
+                    Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate, Permissions.BlogDelete,
+                    Permissions.ContentRead, Permissions.ContentCreate, Permissions.ContentUpdate, Permissions.ContentDelete,
+                    Permissions.UsersRead, Permissions.UsersCreate, Permissions.UsersUpdate
+                ]
+            },
+            new()
+            {
+                Name = "Attorney",
+                Description = "Matter-walled access: can open matters and access ONLY matters actively assigned to them. No firm-wide oversight or data purge.",
+                IsSystem = false,
+                Permissions =
+                [
+                    Permissions.PortalRead, Permissions.PortalCreate, Permissions.PortalUpdate,
+                    Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate,
+                    Permissions.ContentRead
+                ]
+            },
+            new()
+            {
+                Name = "Paralegal / Candidate Attorney",
+                Description = "Strictly matter-walled and capability-scoped access to assigned matters only.",
+                IsSystem = false,
+                Permissions = [Permissions.PortalRead, Permissions.PortalUpdate]
+            },
+            new()
+            {
+                Name = "Billing & Trust Clerk",
+                Description = "Strictly matter-walled access for trust & fee ledger management on assigned matters only.",
+                IsSystem = false,
+                Permissions = [Permissions.PortalRead, Permissions.PortalUpdate]
+            },
+            new()
+            {
+                Name = "Blog Editor",
+                Description = "Can view, create, edit, and delete blog articles & resources.",
+                IsSystem = false,
+                Permissions = [Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate, Permissions.BlogDelete]
+            },
+            new()
+            {
+                Name = "Web Editor",
+                Description = "Can view, create, and edit website copy and practice area wording.",
+                IsSystem = false,
+                Permissions = [Permissions.ContentRead, Permissions.ContentCreate, Permissions.ContentUpdate]
+            },
+            new()
+            {
+                Name = "Read-Only Auditor",
+                Description = "Read-only access across blog articles, website copy, and user directory.",
+                IsSystem = false,
+                Permissions = [Permissions.BlogRead, Permissions.ContentRead, Permissions.UsersRead]
+            }
+        };
+
+        var dirty = false;
+        foreach (var desired in desiredRoles)
         {
-            var superAdmin = await db.Roles.FirstOrDefaultAsync(r => r.Name == "Super Admin");
-            if (superAdmin is not null && Permissions.All.Any(p => !superAdmin.Permissions.Contains(p)))
+            var existing = await db.Roles.FirstOrDefaultAsync(r => r.Name == desired.Name);
+            if (existing is null)
             {
-                superAdmin.Permissions = [.. Permissions.All];
-                await db.SaveChangesAsync();
+                db.Roles.Add(desired);
+                dirty = true;
             }
-            if (!await db.Roles.AnyAsync(r => r.Name == "Attorney"))
+            else if (desired.Name == "Super Admin" && Permissions.All.Any(p => !existing.Permissions.Contains(p)))
             {
-                db.Roles.Add(new Role
-                {
-                    Name = "Attorney",
-                    Description = "Can manage client portal matters, credentials, documents, e-signatures, blog, and website copy.",
-                    IsSystem = false,
-                    Permissions =
-                    [
-                        Permissions.PortalRead, Permissions.PortalCreate, Permissions.PortalUpdate, Permissions.PortalDelete,
-                        Permissions.BlogRead, Permissions.BlogCreate, Permissions.BlogUpdate,
-                        Permissions.ContentRead, Permissions.ContentUpdate
-                    ]
-                });
-                await db.SaveChangesAsync();
+                existing.Permissions = [.. Permissions.All];
+                dirty = true;
             }
         }
+        if (dirty) await db.SaveChangesAsync();
 
         if (!await db.Users.AnyAsync(u => u.Email == "dane@groundworkwebcompany.com"))
         {

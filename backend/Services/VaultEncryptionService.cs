@@ -142,4 +142,32 @@ public class VaultEncryptionService
             File.Delete(fullPath);
         }
     }
+
+    public void SecureDelete(string storedFileName)
+    {
+        if (string.IsNullOrWhiteSpace(storedFileName) || Path.GetFileName(storedFileName) != storedFileName)
+            return;
+
+        var fullPath = Path.Combine(_vaultDir, storedFileName);
+        if (!File.Exists(fullPath))
+            return;
+
+        var length = new FileInfo(fullPath).Length;
+        if (length > 0)
+        {
+            var chunk = new byte[Math.Min(65536, length)];
+            using var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Write, FileShare.None);
+            var remaining = length;
+            while (remaining > 0)
+            {
+                var toWrite = (int)Math.Min(chunk.Length, remaining);
+                RandomNumberGenerator.Fill(chunk.AsSpan(0, toWrite));
+                fs.Write(chunk, 0, toWrite);
+                remaining -= toWrite;
+            }
+            fs.Flush(true);
+        }
+
+        File.Delete(fullPath);
+    }
 }

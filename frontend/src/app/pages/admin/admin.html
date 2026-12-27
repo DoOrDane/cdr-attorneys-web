@@ -675,6 +675,50 @@
               <button type="button" [class.active]="portalSubTab() === 'audit'" (click)="portalSubTab.set('audit')">Audit Log ({{ portalAuditLogs().length }})</button>
             </div>
 
+            <!-- RETENTION & ETHICAL WALL ALERTS -->
+            @if (retentionAlerts(); as ra) {
+              @if (ra.purgeDueMatters.length > 0 || ra.awaitingSettlementMatters.length > 0 || ra.upcomingPurgeMatters.length > 0 || ra.expiringAssignments.length > 0) {
+                <div class="adm-alerts-grid">
+                  @for (pm of ra.purgeDueMatters; track pm.id) {
+                    <div class="adm-alert-card adm-alert-danger">
+                      <div>
+                        <strong>POPIA/GDPR Deletion Due: {{ pm.referenceNumber }}</strong>
+                        <div class="adm-muted">{{ pm.title }} &middot; Expired {{ pm.retentionExpiresAtUtc | date: 'mediumDate' }}</div>
+                      </div>
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="jumpToMatter(pm.id)">Open &amp; Purge</button>
+                    </div>
+                  }
+                  @for (pm of ra.awaitingSettlementMatters; track pm.id) {
+                    <div class="adm-alert-card adm-alert-warn">
+                      <div>
+                        <strong>Awaiting Bill Settlement: {{ pm.referenceNumber }}</strong>
+                        <div class="adm-muted">Resolved {{ pm.resolvedAtUtc | date: 'mediumDate' }} — confirm settlement to start retention countdown.</div>
+                      </div>
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="jumpToMatter(pm.id)">Review</button>
+                    </div>
+                  }
+                  @for (pm of ra.upcomingPurgeMatters; track pm.id) {
+                    <div class="adm-alert-card">
+                      <div>
+                        <strong>Upcoming Purge (&lt; 30d): {{ pm.referenceNumber }}</strong>
+                        <div class="adm-muted">{{ pm.title }} &middot; Due {{ pm.retentionExpiresAtUtc | date: 'mediumDate' }}</div>
+                      </div>
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="jumpToMatter(pm.id)">Open</button>
+                    </div>
+                  }
+                  @for (ex of ra.expiringAssignments; track ex.id) {
+                    <div class="adm-alert-card adm-alert-warn">
+                      <div>
+                        <strong>Timed Access Expiring: {{ ex.userName }}</strong>
+                        <div class="adm-muted">{{ ex.matterReference }} ({{ ex.matterRole }}) &middot; Expires {{ ex.accessExpiresAtUtc | date: 'short' }}</div>
+                      </div>
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="jumpToMatter(ex.matterId)">Manage Team</button>
+                    </div>
+                  }
+                </div>
+              }
+            }
+
             <!-- CLIENTS SUB-TAB -->
             @if (portalSubTab() === 'clients') {
               <div class="adm-section-head" style="margin-top: 14px;">
@@ -762,9 +806,27 @@
                       </select>
                     </label>
                     <label class="adm-field"><span>Matter Title *</span><input type="text" [(ngModel)]="newMatter.title" name="nmTitle" placeholder="e.g. Shareholder Agreement Review" /></label>
+                    <label class="adm-field">
+                      <span>Lead Attorney (Registered Staff) *</span>
+                      <select [(ngModel)]="newMatter.leadAttorneyUserId" name="nmLead">
+                        @for (s of portalStaff(); track s.id) {
+                          <option [ngValue]="s.id">{{ s.fullName }} ({{ s.email }})</option>
+                        }
+                      </select>
+                    </label>
                     <label class="adm-field"><span>Practice Area</span><input type="text" [(ngModel)]="newMatter.practiceArea" name="nmArea" /></label>
                     <label class="adm-field"><span>Initial Status</span><input type="text" [(ngModel)]="newMatter.status" name="nmStatus" /></label>
                     <label class="adm-field"><span>Progress %</span><input type="number" min="0" max="100" [(ngModel)]="newMatter.progressPercent" name="nmPct" /></label>
+                    <label class="adm-field">
+                      <span>Retention Period</span>
+                      <select [(ngModel)]="newMatter.retentionDays" name="nmRet">
+                        <option [ngValue]="1825">5 Years — SA LPC/FICA Standard (1825d)</option>
+                        <option [ngValue]="365">1 Year (365d)</option>
+                        <option [ngValue]="90">90 Days</option>
+                        <option [ngValue]="30">30 Days</option>
+                        <option [ngValue]="0">Immediate upon settlement (0d)</option>
+                      </select>
+                    </label>
                     <label class="adm-field"><span>Next Milestone</span><input type="text" [(ngModel)]="newMatter.nextMilestoneTitle" name="nmNext" /></label>
                   </div>
                   <label class="adm-field"><span>Summary</span><textarea rows="2" [(ngModel)]="newMatter.summary" name="nmSum"></textarea></label>
@@ -795,12 +857,157 @@
                         <label class="adm-field"><span>Status</span><input type="text" [(ngModel)]="matterEdit.status" name="meStatus" /></label>
                         <label class="adm-field"><span>Progress %</span><input type="number" min="0" max="100" [(ngModel)]="matterEdit.progressPercent" name="mePct" /></label>
                         <label class="adm-field"><span>Next Milestone</span><input type="text" [(ngModel)]="matterEdit.nextMilestoneTitle" name="meNext" /></label>
-                        <label class="adm-field"><span>Lead Attorney</span><input type="text" [(ngModel)]="matterEdit.leadAttorney" name="meLead" /></label>
+                        <label class="adm-field">
+                          <span>Lead Attorney</span>
+                          <select [(ngModel)]="matterEdit.leadAttorneyUserId" name="meLead">
+                            @for (s of portalStaff(); track s.id) {
+                              <option [ngValue]="s.id">{{ s.fullName }} ({{ s.email }})</option>
+                            }
+                          </select>
+                        </label>
                       </div>
                       <label class="adm-field"><span>Executive Summary</span><textarea rows="2" [(ngModel)]="matterEdit.summary" name="meSum"></textarea></label>
                       <div class="adm-form-actions">
-                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="saveMatterDetails()">Save Matter Details</button>
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" [disabled]="!pm.myCapabilities?.canEditMatter" (click)="saveMatterDetails()">Save Matter Details</button>
+                        <span class="adm-badge">Your Role: {{ pm.myCapabilities?.myRole }}</span>
                       </div>
+                    </div>
+
+                    <!-- ETHICAL WALL & LEGAL TEAM ACCESS -->
+                    <div class="adm-card">
+                      <h4>Ethical Wall &amp; Legal Team Access</h4>
+                      <p class="adm-muted">Only actively assigned staff listed below can access this matter. Unassigned attorneys are strictly blocked with HTTP 403 and audited.</p>
+                      @for (t of pm.teamAssignments; track t.id) {
+                        <div class="adm-portal-row">
+                          <div>
+                            <strong>{{ t.userName }} ({{ t.matterRole }})</strong>
+                            <span class="adm-badge" [class.adm-badge-brass]="t.isActive" [class.adm-badge-warn]="!t.isActive" style="margin-left: 6px;">
+                              {{ t.revokedAtUtc ? 'REVOKED' : (t.isExpired ? 'EXPIRED' : 'ACTIVE') }}
+                            </span>
+                            <div class="adm-muted">
+                              {{ t.userEmail }} &middot;
+                              {{ t.accessExpiresAtUtc ? ('Expires ' + (t.accessExpiresAtUtc | date: 'medium')) : 'No expiry' }}
+                              @if (t.notes) { &middot; {{ t.notes }} }
+                            </div>
+                            <div class="adm-pill-row" style="margin-top: 4px;">
+                              @if (t.canViewDocuments) { <span class="adm-badge">Docs</span> }
+                              @if (t.canUploadDocuments) { <span class="adm-badge">Upload</span> }
+                              @if (t.canManageFica) { <span class="adm-badge">FICA</span> }
+                              @if (t.canRequestSignatures) { <span class="adm-badge">E-Sign</span> }
+                              @if (t.canMessageClient) { <span class="adm-badge">Messages</span> }
+                              @if (t.canManageLedger) { <span class="adm-badge">Ledger</span> }
+                              @if (t.canManageTeam) { <span class="adm-badge adm-badge-brass">Team Admin</span> }
+                            </div>
+                          </div>
+                          @if (pm.myCapabilities?.canManageTeam && t.isActive) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="revokeTeamAssignment(t.id)">Revoke</button>
+                          }
+                        </div>
+                      } @empty { <p class="adm-muted">No team members assigned yet.</p> }
+
+                      @if (pm.myCapabilities?.canManageTeam && !pm.retention?.dataPurgedAtUtc) {
+                        <div class="adm-team-assign-box">
+                          <h5>Assign Team Member (Timed &amp; Scoped)</h5>
+                          <div class="adm-form-grid">
+                            <label class="adm-field">
+                              <span>Staff User</span>
+                              <select [(ngModel)]="teamForm.userId" name="tfUser">
+                                @for (s of portalStaff(); track s.id) {
+                                  <option [ngValue]="s.id">{{ s.fullName }} ({{ s.email }})</option>
+                                }
+                              </select>
+                            </label>
+                            <label class="adm-field">
+                              <span>Role Preset</span>
+                              <select [ngModel]="teamForm.matterRole" (ngModelChange)="applyTeamRolePreset($event)" name="tfRole">
+                                @for (r of matterRolePresets; track r) { <option [value]="r">{{ r }}</option> }
+                              </select>
+                            </label>
+                            <label class="adm-field">
+                              <span>Timed Access Duration</span>
+                              <select [(ngModel)]="teamForm.accessDurationDays" name="tfDur">
+                                <option [ngValue]="7">7 Days</option>
+                                <option [ngValue]="30">30 Days</option>
+                                <option [ngValue]="90">90 Days</option>
+                                <option [ngValue]="null">Until Matter Resolution / Revoked</option>
+                              </select>
+                            </label>
+                            <label class="adm-field">
+                              <span>Assignment Note</span>
+                              <input type="text" [(ngModel)]="teamForm.notes" name="tfNotes" placeholder="e.g. Second-chair trial prep" />
+                            </label>
+                          </div>
+                          <div class="adm-cap-row">
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canViewDocuments" name="tcV" /> View Docs</label>
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canUploadDocuments" name="tcU" /> Upload/Share Docs</label>
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canManageFica" name="tcF" /> Manage FICA</label>
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canRequestSignatures" name="tcS" /> E-Signatures</label>
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canMessageClient" name="tcM" /> Message Client</label>
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canManageLedger" name="tcL" /> Ledger/Billing</label>
+                            <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="teamForm.canManageTeam" name="tcT" /> Manage Team</label>
+                          </div>
+                          <div class="adm-form-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitAssignTeam()">+ Assign to Matter</button>
+                          </div>
+                        </div>
+                      }
+                    </div>
+
+                    <!-- POPIA / UK GDPR RETENTION & PURGE -->
+                    <div class="adm-card" [class.adm-card-danger]="pm.retention?.isPurgeDue">
+                      <h4>POPIA / UK GDPR Data Retention &amp; Secure Purge</h4>
+                      <div class="adm-retention-meta">
+                        <span>Resolved: <strong>{{ pm.retention?.resolvedAtUtc ? (pm.retention.resolvedAtUtc | date: 'mediumDate') : 'Active' }}</strong></span>
+                        <span>Bills Settled: <strong>{{ pm.retention?.billsSettledAtUtc ? (pm.retention.billsSettledAtUtc | date: 'mediumDate') : 'Pending' }}</strong></span>
+                        <span>Trust Balance: <strong>R {{ pm.billingSummary.trustBalanceZar | number: '1.2-2' }}</strong></span>
+                        <span>Deletion Due: <strong>{{ pm.retention?.retentionExpiresAtUtc ? (pm.retention.retentionExpiresAtUtc | date: 'mediumDate') : 'Not yet scheduled' }}</strong></span>
+                      </div>
+
+                      @if (pm.retention?.dataPurgedAtUtc) {
+                        <p class="adm-badge adm-badge-warn" style="margin-top: 10px;">
+                          PURGED {{ pm.retention.dataPurgedAtUtc | date: 'medium' }} by {{ pm.retention.dataPurgedByEmail }} — {{ pm.retention.purgeReason }}
+                        </p>
+                      } @else if (pm.myCapabilities?.canEditMatter) {
+                        <div class="adm-form-grid" style="margin-top: 12px;">
+                          <label class="adm-field">
+                            <span>Retention Period</span>
+                            <select [(ngModel)]="retentionForm.retentionDays" name="rfDays">
+                              <option [ngValue]="1825">5 Years — SA LPC/FICA Standard (1825d)</option>
+                              <option [ngValue]="365">1 Year (365d)</option>
+                              <option [ngValue]="90">90 Days</option>
+                              <option [ngValue]="30">30 Days</option>
+                              <option [ngValue]="0">Immediate upon settlement (0d)</option>
+                            </select>
+                          </label>
+                          <label class="adm-field">
+                            <span>Compliance Policy Note</span>
+                            <input type="text" [(ngModel)]="retentionForm.retentionPolicyNote" name="rfNote" />
+                          </label>
+                        </div>
+                        <div class="adm-form-actions">
+                          @if (!pm.retention?.resolvedAtUtc) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="markMatterResolved()">Mark Resolved</button>
+                          }
+                          @if (!pm.retention?.billsSettledAtUtc) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="markBillsSettled()">Confirm Bills Settled</button>
+                          }
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="saveRetentionPolicy()">Save Retention Policy</button>
+                        </div>
+                      }
+
+                      @if (pm.myCapabilities?.canPurge && !pm.retention?.dataPurgedAtUtc) {
+                        <div class="adm-purge-box">
+                          <h5>Cryptographic Data Purge (Irreversible)</h5>
+                          <p class="adm-muted">Overwrites and deletes every encrypted vault blob, removes messages/signatures, revokes team access, and records an immutable erasure certificate.</p>
+                          <div class="adm-form-grid">
+                            <input type="text" [(ngModel)]="purgeConfirmRef" name="pgRef" [placeholder]="'Type ' + pm.referenceNumber + ' to confirm'" class="adm-sm-input" />
+                            <input type="text" [(ngModel)]="purgeReason" name="pgReason" placeholder="Reason (e.g. POPIA s14 retention expired)" class="adm-sm-input" />
+                          </div>
+                          <div class="adm-form-actions">
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="executePurgeMatter()">Purge Matter Data Permanently</button>
+                          </div>
+                        </div>
+                      }
                     </div>
 
                     <div class="adm-card">
@@ -818,6 +1025,9 @@
 
                     <div class="adm-card">
                       <h4>Encrypted Vault Documents (AES-256-GCM + ClamAV)</h4>
+                      @if (!pm.myCapabilities?.canViewDocuments) {
+                        <p class="adm-muted">Restricted by Ethical Wall: your assignment ({{ pm.myCapabilities?.myRole }}) does not include document access.</p>
+                      } @else {
                       @if (createdShareLink(); as sl) {
                         <div class="adm-cred-banner" style="padding: 12px; margin-bottom: 12px; border: 1px solid var(--adm-accent); border-radius: 4px;">
                           <div>
@@ -872,6 +1082,7 @@
                             }
                           </div>
                         }
+                      }
                       }
                     </div>
 
@@ -1320,6 +1531,20 @@
                       }
                     </tbody>
                   </table>
+
+                  <div class="adm-gov-perms">
+                    <strong>Portal Governance Permissions (Ethical Wall &amp; POPIA/GDPR)</strong>
+                    <div class="adm-check-list" style="margin-top: 8px;">
+                      <label class="adm-checkbox">
+                        <input type="checkbox" [checked]="rDraft.permissions.includes('portal:oversight')" (change)="toggleRolePermission('portal:oversight')" />
+                        <span><code>portal:oversight</code> — Firm-Wide Matter Oversight (bypasses Ethical Wall; sees all matters, retention alerts &amp; assigns teams)</span>
+                      </label>
+                      <label class="adm-checkbox">
+                        <input type="checkbox" [checked]="rDraft.permissions.includes('portal:purge')" (change)="toggleRolePermission('portal:purge')" />
+                        <span><code>portal:purge</code> — POPIA/UK GDPR Cryptographic Data Purge authority</span>
+                      </label>
+                    </div>
+                  </div>
 
                   <div class="adm-form-actions">
                     <button type="button" class="adm-btn adm-btn-primary" (click)="saveRole()">Save Role</button>

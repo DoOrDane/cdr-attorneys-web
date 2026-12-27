@@ -14,6 +14,8 @@ import {
   MediaFileItem,
   PortalAuditLogItem,
   PortalShareLinkItem,
+  PortalStaffUser,
+  RetentionAlertsResponse,
   SiteContentItem,
 } from '../../services/admin-api.service';
 import { ApiService, ArticleDetail, PracticeArea } from '../../services/api.service';
@@ -64,6 +66,8 @@ export class AdminComponent implements OnInit {
   readonly copiedMediaUrl = signal<string | null>(null);
   readonly portalClients = signal<AdminPortalClient[]>([]);
   readonly portalMatters = signal<AdminPortalMatterSummary[]>([]);
+  readonly portalStaff = signal<PortalStaffUser[]>([]);
+  readonly retentionAlerts = signal<RetentionAlertsResponse | null>(null);
   readonly selectedPortalMatter = signal<AdminPortalMatterDetail | null>(null);
   readonly portalAuditLogs = signal<PortalAuditLogItem[]>([]);
   readonly portalShareLinks = signal<PortalShareLinkItem[]>([]);
@@ -73,14 +77,31 @@ export class AdminComponent implements OnInit {
   shareForm = { recipientLabel: '', password: '', expiresInHours: 72, maxDownloads: 5 };
   newDocFolder = 'General';
   readonly vaultFolders = ['General', 'FICA', 'Contracts & Drafts', 'Court Pleadings', 'Discovery', 'Signed Instruments', 'Correspondence'];
+  readonly matterRolePresets = ['Lead Attorney', 'Co-Chair / Co-Counsel', 'Paralegal', 'Candidate Attorney', 'Billing Clerk', 'Read-Only Observer'];
   readonly issuedCredentials = signal<{ fullName: string; email: string; temporaryPassword: string; portalUrl: string } | null>(null);
   readonly showNewClientForm = signal(false);
   readonly showNewMatterForm = signal(false);
 
-  // Portal attorney workbench forms
+  // Portal attorney workbench forms (zero hardcoded names)
   newClient = { fullName: '', companyName: '', email: '', phone: '', idOrRegNumber: '', clientType: 'Individual', nextcloudFolderUrl: '', sendEmail: false };
-  newMatter = { clientId: 0, title: '', practiceArea: 'Corporate & Commercial Law', status: 'Onboarding & FICA', progressPercent: 15, leadAttorney: 'Chad De Rose', summary: '', nextMilestoneTitle: '' };
-  matterEdit = { title: '', practiceArea: '', status: 'Active', progressPercent: 25, leadAttorney: 'Chad De Rose', summary: '', nextMilestoneTitle: '' };
+  newMatter = { clientId: 0, title: '', practiceArea: 'Corporate & Commercial Law', status: 'Onboarding & FICA', progressPercent: 15, leadAttorneyUserId: 0, summary: '', nextMilestoneTitle: '', retentionDays: 1825 };
+  matterEdit = { title: '', practiceArea: '', status: 'Active', progressPercent: 25, leadAttorneyUserId: null as number | null, summary: '', nextMilestoneTitle: '' };
+  teamForm = {
+    userId: 0,
+    matterRole: 'Paralegal',
+    canViewDocuments: true,
+    canUploadDocuments: true,
+    canManageFica: true,
+    canRequestSignatures: false,
+    canMessageClient: false,
+    canManageLedger: false,
+    canManageTeam: false,
+    accessDurationDays: 30 as number | null,
+    notes: '',
+  };
+  retentionForm = { retentionDays: 1825, retentionPolicyNote: '' };
+  purgeConfirmRef = '';
+  purgeReason = '';
   newMilestone = { title: '', description: '', isCompleted: false, isClientVisible: true };
   newDocCategory = 'Legal Document';
   newDocVisible = true;
@@ -327,6 +348,24 @@ export class AdminComponent implements OnInit {
       });
     }
     if (this.can('portal:read')) {
+      this.adminApi.getPortalStaff().subscribe({
+        next: (staff) => {
+          this.portalStaff.set(staff);
+          const me = this.adminApi.currentUser();
+          if (!this.newMatter.leadAttorneyUserId && staff.length > 0) {
+            const matchMe = me ? staff.find((s) => s.id === me.id) : undefined;
+            this.newMatter.leadAttorneyUserId = matchMe ? matchMe.id : staff[0].id;
+          }
+          if (!this.teamForm.userId && staff.length > 0) {
+            this.teamForm.userId = staff[0].id;
+          }
+        },
+        error: () => {},
+      });
+      this.adminApi.getRetentionAlerts().subscribe({
+        next: (alerts) => this.retentionAlerts.set(alerts),
+        error: () => {},
+      });
       this.adminApi.getPortalClients().subscribe({
         next: (list) => {
           this.portalClients.set(list);
@@ -342,6 +381,8 @@ export class AdminComponent implements OnInit {
             this.selectPortalMatter(curId);
           } else if (list.length > 0) {
             this.selectPortalMatter(list[0].id);
+          } else {
+            this.selectedPortalMatter.set(null);
           }
         },
         error: () => {},
@@ -646,24 +687,135 @@ export class AdminComponent implements OnInit {
           practiceArea: m.practiceArea,
           status: m.status,
           progressPercent: m.progressPercent,
-          leadAttorney: m.leadAttorney,
+          leadAttorneyUserId: m.leadAttorneyUserId,
           summary: m.summary,
           nextMilestoneTitle: m.nextMilestoneTitle,
         };
+        this.retentionForm = {
+          retentionDays: m.retention?.retentionDays ?? 1825,
+          retentionPolicyNote: m.retention?.retentionPolicyNote ?? '',
+        };
+        this.purgeConfirmRef = '';
+        this.purgeReason = '';
         const firstPdf = m.documents.find((d) => d.originalFileName.toLowerCase().endsWith('.pdf'));
         this.newSig.sourceDocumentId = firstPdf ? firstPdf.id : null;
+        if (m.myCapabilities?.canViewDocuments) {
+          this.adminApi.getPortalShareLinks(id).subscribe({
+            next: (links) => this.portalShareLinks.set(links),
+            error: () => this.portalShareLinks.set([]),
+          });
+        } else {
+          this.portalShareLinks.set([]);
+        }
       },
       error: (err) => this.notify('error', this.extractError(err, 'Could not load matter.')),
     });
-    this.adminApi.getPortalShareLinks(id).subscribe({
-      next: (links) => this.portalShareLinks.set(links),
-      error: () => {},
+  }
+
+  jumpToMatter(matterId: number): void {
+    this.portalSubTab.set('matters');
+    this.selectPortalMatter(matterId);
+  }
+
+  applyTeamRolePreset(role: string): void {
+    this.teamForm.matterRole = role;
+    if (role === 'Lead Attorney' || role === 'Co-Chair / Co-Counsel') {
+      Object.assign(this.teamForm, { canViewDocuments: true, canUploadDocuments: true, canManageFica: true, canRequestSignatures: true, canMessageClient: true, canManageLedger: true, canManageTeam: role === 'Lead Attorney' });
+    } else if (role === 'Paralegal' || role === 'Candidate Attorney') {
+      Object.assign(this.teamForm, { canViewDocuments: true, canUploadDocuments: true, canManageFica: true, canRequestSignatures: false, canMessageClient: false, canManageLedger: false, canManageTeam: false });
+    } else if (role === 'Billing Clerk') {
+      Object.assign(this.teamForm, { canViewDocuments: false, canUploadDocuments: false, canManageFica: false, canRequestSignatures: false, canMessageClient: false, canManageLedger: true, canManageTeam: false });
+    } else {
+      Object.assign(this.teamForm, { canViewDocuments: true, canUploadDocuments: false, canManageFica: false, canRequestSignatures: false, canMessageClient: false, canManageLedger: false, canManageTeam: false });
+    }
+  }
+
+  submitAssignTeam(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.teamForm.userId) {
+      this.notify('error', 'Select a registered staff user to assign.');
+      return;
+    }
+    this.adminApi.assignMatterTeam(m.id, { ...this.teamForm }).subscribe({
+      next: () => {
+        this.teamForm.notes = '';
+        this.selectPortalMatter(m.id);
+        this.adminApi.getRetentionAlerts().subscribe({ next: (a) => this.retentionAlerts.set(a), error: () => {} });
+        this.notify('success', `Assigned ${this.teamForm.matterRole} to ${m.referenceNumber}.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to assign team member.')),
+    });
+  }
+
+  revokeTeamAssignment(assignmentId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !confirm('Immediately revoke this team member’s access to this matter?')) return;
+    this.adminApi.revokeMatterTeam(assignmentId).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Access revoked.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to revoke access.')),
+    });
+  }
+
+  saveRetentionPolicy(): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.updateMatterRetention(m.id, this.retentionForm).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.adminApi.getRetentionAlerts().subscribe({ next: (a) => this.retentionAlerts.set(a), error: () => {} });
+        this.notify('success', 'Retention policy updated.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update retention policy.')),
+    });
+  }
+
+  markMatterResolved(): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.updateMatterRetention(m.id, { markResolved: true }).subscribe({
+      next: () => {
+        this.loadPermittedData();
+        this.notify('success', `${m.referenceNumber} marked Resolved.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to mark resolved.')),
+    });
+  }
+
+  markBillsSettled(): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.updateMatterRetention(m.id, { markBillsSettled: true }).subscribe({
+      next: () => {
+        this.loadPermittedData();
+        this.notify('success', `Bills marked settled — retention countdown active.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to mark bills settled.')),
+    });
+  }
+
+  executePurgeMatter(): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    if (this.purgeConfirmRef.trim() !== m.referenceNumber || !this.purgeReason.trim()) {
+      this.notify('error', `Type exact reference '${m.referenceNumber}' and a compliance reason.`);
+      return;
+    }
+    if (!confirm(`IRREVERSIBLE POPIA/GDPR ERASURE: permanently shred all vault documents, messages, and signatures for ${m.referenceNumber}?`)) return;
+    this.adminApi.purgeMatterData(m.id, this.purgeConfirmRef.trim(), this.purgeReason.trim()).subscribe({
+      next: () => {
+        this.loadPermittedData();
+        this.notify('success', `Matter ${m.referenceNumber} data cryptographically purged.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to purge matter data.')),
     });
   }
 
   submitNewMatter(): void {
-    if (!this.newMatter.clientId || !this.newMatter.title.trim()) {
-      this.notify('error', 'Select a client and enter a matter title.');
+    if (!this.newMatter.clientId || !this.newMatter.title.trim() || !this.newMatter.leadAttorneyUserId) {
+      this.notify('error', 'Select a client, Lead Attorney, and enter a matter title.');
       return;
     }
     this.adminApi.createPortalMatter(this.newMatter).subscribe({

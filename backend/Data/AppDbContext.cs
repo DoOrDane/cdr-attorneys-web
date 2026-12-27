@@ -21,6 +21,7 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
     public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
     public DbSet<PortalClient> PortalClients => Set<PortalClient>();
     public DbSet<LegalMatter> LegalMatters => Set<LegalMatter>();
+    public DbSet<MatterTeamAssignment> MatterTeamAssignments => Set<MatterTeamAssignment>();
     public DbSet<MatterMilestone> MatterMilestones => Set<MatterMilestone>();
     public DbSet<MatterFicaItem> MatterFicaItems => Set<MatterFicaItem>();
     public DbSet<EncryptedDocument> EncryptedDocuments => Set<EncryptedDocument>();
@@ -141,6 +142,23 @@ public class AppDbContext(DbContextOptions<AppDbContext> options) : DbContext(op
             entity.HasOne(m => m.Client)
                 .WithMany(c => c.Matters)
                 .HasForeignKey(m => m.ClientId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(m => m.LeadAttorneyUser)
+                .WithMany()
+                .HasForeignKey(m => m.LeadAttorneyUserId)
+                .OnDelete(DeleteBehavior.SetNull);
+        });
+
+        modelBuilder.Entity<MatterTeamAssignment>(entity =>
+        {
+            entity.HasIndex(e => new { e.MatterId, e.UserId });
+            entity.HasOne(x => x.Matter)
+                .WithMany(m => m.TeamAssignments)
+                .HasForeignKey(x => x.MatterId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasOne(x => x.User)
+                .WithMany()
+                .HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
