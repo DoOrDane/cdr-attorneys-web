@@ -911,7 +911,7 @@
                   </div>
                   <label class="adm-field"><span>Summary</span><textarea rows="2" [(ngModel)]="newMatter.summary" name="nmSum"></textarea></label>
                   <div class="adm-form-actions">
-                    <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewMatter()">Open Matter (Auto-Seeds FICA; Messaging Off)</button>
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewMatter()">Open Matter (Auto-Seeds FICA)</button>
                   </div>
                 </div>
               }
@@ -935,7 +935,7 @@
                       <th>Matter &amp; Client</th>
                       <th>Lead / Your Role</th>
                       <th>Status &amp; Progress</th>
-                      <th>Pending / Messaging</th>
+                      <th>Pending</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -960,7 +960,7 @@
                           <div class="adm-pill-row">
                             @if (m.pendingFicaCount > 0) { <span class="adm-badge">FICA: {{ m.pendingFicaCount }}</span> }
                             @if (m.pendingSignatureCount > 0) { <span class="adm-badge adm-badge-brass">Sign: {{ m.pendingSignatureCount }}</span> }
-                            <span class="adm-badge">{{ m.messagingEnabled ? 'Msg On' : 'Msg Off' }}</span>
+                            @if (m.pendingFicaCount === 0 && m.pendingSignatureCount === 0) { <span class="adm-muted">—</span> }
                           </div>
                         </td>
                         <td style="text-align: right;">
@@ -997,7 +997,7 @@
                 <button type="button" [class.active]="matterShowTab() === 'summary'" (click)="matterShowTab.set('summary')">Summary &amp; Milestones</button>
                 <button type="button" [class.active]="matterShowTab() === 'fica'" (click)="matterShowTab.set('fica')">FICA ({{ pm.ficaItems.length }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'vault'" (click)="matterShowTab.set('vault')">Vault &amp; E-Sign ({{ pm.documents.length }})</button>
-                <button type="button" [class.active]="matterShowTab() === 'messages'" (click)="matterShowTab.set('messages')">Messages ({{ pm.messagingEnabled ? (pm.myCapabilities?.canMessageClient ? pm.messages.length : 'Restricted') : 'Off' }})</button>
+                <button type="button" [class.active]="matterShowTab() === 'messages'" (click)="matterShowTab.set('messages')">Messages ({{ pm.myCapabilities?.canMessageClient ? pm.messages.length : 'Restricted' }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'billing'" (click)="matterShowTab.set('billing')">Trust &amp; Billing</button>
                 <button type="button" [class.active]="matterShowTab() === 'team'" (click)="matterShowTab.set('team')">Ethical Wall &amp; Team ({{ pm.teamAssignments.length }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'retention'" (click)="matterShowTab.set('retention')">Retention &amp; POPIA</button>
@@ -1178,23 +1178,13 @@
                 }
               }
 
-              <!-- SHOW TAB 4: SECURE MESSAGES (OPT-IN RBAC) -->
+              <!-- SHOW TAB 4: SECURE MESSAGES (CLIENT ALWAYS CAN MESSAGE; STAFF RBAC OPT-IN) -->
               @if (matterShowTab() === 'messages') {
                 <div class="adm-card">
                   <div class="adm-section-head">
                     <div>
                       <h3>Secure Client Messaging</h3>
-                      <p class="adm-muted">Disabled by default. Requires BOTH the <code>portal:message</code> role permission AND explicit per-matter assignment.</p>
-                    </div>
-                    <div class="adm-head-actions">
-                      <span class="adm-badge" [class.adm-badge-brass]="pm.messagingEnabled">
-                        {{ pm.messagingEnabled ? 'Enabled' : 'Disabled (Default)' }}
-                      </span>
-                      @if ((pm.myCapabilities?.canManageTeam || pm.myCapabilities?.canEditMatter) && !pm.retention?.dataPurgedAtUtc) {
-                        <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="toggleMatterMessaging(!pm.messagingEnabled)">
-                          {{ pm.messagingEnabled ? 'Disable Messaging' : 'Enable Secure Messaging' }}
-                        </button>
-                      }
+                      <p class="adm-muted">Clients can always message the firm securely. Staff access to read or reply requires BOTH the <code>portal:message</code> role permission AND explicit per-matter assignment.</p>
                     </div>
                   </div>
 
@@ -1203,13 +1193,6 @@
                       <div>
                         <strong>Restricted by Ethical Wall</strong>
                         <div class="adm-muted">Secure messaging access (<code>portal:message</code> role permission + per-matter "Message Client" assignment) has not been assigned to your account on this matter.</div>
-                      </div>
-                    </div>
-                  } @else if (!pm.messagingEnabled) {
-                    <div class="adm-alert-card" style="margin-top: 12px;">
-                      <div>
-                        <strong>Messaging is currently disabled on {{ pm.referenceNumber }}</strong>
-                        <div class="adm-muted">Enable secure messaging above to allow confidential two-way messages between the client and assigned messaging-authorized staff.</div>
                       </div>
                     </div>
                   } @else {

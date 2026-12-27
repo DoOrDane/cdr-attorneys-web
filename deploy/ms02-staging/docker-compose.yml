@@ -1,76 +1,38 @@
 services:
-  cdr-staging-app:
-    image: mcr.microsoft.com/dotnet/aspnet@sha256:482bca7e7729e4a3231f67968b91a9ae167943e8d9f1c9b3e8f4ec0216c3afeb
-    container_name: cdr-staging-app
+  cdr-staging-ui:
+    image: node@sha256:83d923b3c7447fd998cbada9d918d67f64efc7375a104f4ce681f0e8cd496400
+    container_name: cdr-staging-ui
     restart: unless-stopped
-    user: "1654:1654"
+    user: "1000:1000"
     read_only: true
     cap_drop:
       - ALL
     security_opt:
       - no-new-privileges:true
     tmpfs:
-      - /tmp:rw,noexec,nosuid,size=128m
-    working_dir: /app
-    command: ["dotnet", "/app/CdrAttorneys.Api.dll", "--urls", "http://0.0.0.0:5055"]
-    depends_on:
-      cdr-staging-clamav:
-        condition: service_healthy
+      - /tmp:rw,noexec,nosuid,size=32m
+    working_dir: /srv
+    command: ["node", "/srv/server.mjs"]
     ports:
       - "127.0.0.1:5055:5055"
     volumes:
-      - ./app:/app:ro
-      - ./data:/app/data
+      - ./ui:/srv:ro
     environment:
-      ASPNETCORE_ENVIRONMENT: Production
-      HOME: /tmp
-      DOTNET_EnableDiagnostics: "0"
-      ConnectionStrings__DefaultConnection: "Data Source=/app/data/cdr_attorneys.db"
-      Auth__Secret: "${AUTH_SECRET}"
-      Vault__MasterKey: "${VAULT_MASTER_KEY}"
-      Staging__NoIndex: "true"
-      ClamAv__Enabled: "true"
-      ClamAv__Host: "cdr-staging-clamav"
-      ClamAv__Port: "3310"
-      EmailSettings__ToEmail: "derose.daneantonio@gmail.com"
-      EmailSettings__SmtpHost: "${SMTP_HOST}"
-      EmailSettings__SmtpPort: "${SMTP_PORT}"
-      EmailSettings__SmtpUser: "${SMTP_USER}"
-      EmailSettings__SmtpPassword: "${SMTP_PASSWORD}"
-      EmailSettings__FromEmail: "${SMTP_FROM}"
+      NODE_ENV: production
+      PORT: "5055"
+      DIST_DIR: /srv/browser
+      GW_API_URL: "https://staging-legal-api.groundworkwebcompany.com"
+      GW_TENANT_SLUG: "derose-attorneys"
+      STAGING_NOINDEX: "true"
+      CANONICAL_ORIGIN: "https://deroseattorneys.co.za"
     healthcheck:
-      test: ["CMD-SHELL", "grep -q ':13BF' /proc/net/tcp /proc/net/tcp6 || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:5055/healthz || exit 1"]
       interval: 15s
       timeout: 5s
       retries: 5
     networks:
-      - cdr-staging-net
-
-  cdr-staging-clamav:
-    image: clamav/clamav-debian@sha256:cae7b04f62d66416f2355847b4b300df1d6c18244a15cc6ec1733665eafac9a4
-    container_name: cdr-staging-clamav
-    restart: unless-stopped
-    security_opt:
-      - no-new-privileges:true
-    environment:
-      CLAMAV_NO_MILTERD: "true"
-      CLAMD_CONF_StreamMaxLength: "60M"
-      CLAMD_CONF_MaxFileSize: "60M"
-      CLAMD_CONF_MaxScanSize: "120M"
-    volumes:
-      - clamav-db:/var/lib/clamav
-    healthcheck:
-      test: ["CMD-SHELL", "clamdcheck.sh || exit 1"]
-      interval: 30s
-      timeout: 10s
-      retries: 10
-      start_period: 120s
-    networks:
-      - cdr-staging-net
-
-volumes:
-  clamav-db:
+      - cdr-ui-net
 
 networks:
-  cdr-staging-net:
+  cdr-ui-net:
     driver: bridge
