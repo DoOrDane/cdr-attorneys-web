@@ -89,6 +89,7 @@ export interface AdminPortalMatterSummary {
   documentCount: number;
   pendingFicaCount: number;
   pendingSignatureCount: number;
+  openTaskCount?: number;
   leadAttorneyUserId: number | null;
   resolvedAtUtc: string | null;
   billsSettledAtUtc: string | null;
@@ -164,6 +165,128 @@ export interface RetentionAlertsResponse {
   expiringAssignments: { id: number; matterId: number; matterReference: string; matterTitle: string; userName: string; userEmail: string; matterRole: string; accessExpiresAtUtc: string }[];
 }
 
+export interface MatterTaskItem {
+  id: number;
+  matterId?: number;
+  matterReference?: string;
+  matterTitle?: string;
+  clientName?: string;
+  title: string;
+  description: string;
+  priority: string;
+  status: string;
+  assignedToUserId: number | null;
+  assignedToName: string;
+  isAssignedToMe?: boolean;
+  dueDateUtc: string | null;
+  isOverdue: boolean;
+  createdByEmail?: string;
+  createdAtUtc: string;
+  completedAtUtc?: string | null;
+}
+
+export interface StaffNotificationItem {
+  id: number;
+  recipientUserId: number;
+  matterId: number | null;
+  matterReference: string;
+  kind: string;
+  title: string;
+  preview: string;
+  targetTab: string;
+  isRead: boolean;
+  createdAtUtc: string;
+  readAtUtc: string | null;
+}
+
+export interface WorkbenchResponse {
+  summary: {
+    unreadNotifications: number;
+    openTasks: number;
+    overdueTasks: number;
+    docsToReview: number;
+    pendingSignatures: number;
+    recentClientMessages: number;
+  };
+  notifications: StaffNotificationItem[];
+  myTasks: MatterTaskItem[];
+  documentsAwaitingReview: {
+    id: number;
+    matterId: number;
+    matterReference: string;
+    matterTitle: string;
+    clientName: string;
+    requirementName: string;
+    category: string;
+    linkedDocumentId: number | null;
+    linkedFileName: string | null;
+    notes: string;
+    updatedAt: string;
+  }[];
+  pendingSignatures: {
+    id: number;
+    matterId: number;
+    matterReference: string;
+    matterTitle: string;
+    clientName: string;
+    title: string;
+    status: string;
+    sourceDocumentId: number | null;
+    signedDocumentId: number | null;
+    verificationCode: string;
+    requestedAt: string;
+    signedAt: string | null;
+  }[];
+  recentClientMessages: {
+    id: number;
+    matterId: number;
+    matterReference: string;
+    matterTitle: string;
+    senderName: string;
+    body: string;
+    createdAt: string;
+  }[];
+}
+
+export interface TemplateDocReqItem {
+  name: string;
+  category: string;
+  instructions: string;
+  dueInDays: number | null;
+}
+
+export interface TemplateTaskDefItem {
+  title: string;
+  priority: string;
+  dueInDays: number | null;
+}
+
+export interface TemplateMilestoneDefItem {
+  title: string;
+  description: string;
+  isCompleted: boolean;
+  isClientVisible: boolean;
+}
+
+export interface FirmTemplateItem {
+  id: number;
+  name: string;
+  practiceArea: string;
+  description: string;
+  defaultRetentionDays: number;
+  defaultStatus: string;
+  defaultSummary: string;
+  documentRequests: TemplateDocReqItem[];
+  tasks: TemplateTaskDefItem[];
+  milestones: TemplateMilestoneDefItem[];
+  signatureTitle: string;
+  documentBodyTemplate: string;
+  isSystemSeeded: boolean;
+  createdByEmail: string;
+  createdAtUtc: string;
+  updatedAtUtc: string;
+}
+
 export interface AdminPortalMatterDetail {
   id: number;
   referenceNumber: string;
@@ -184,7 +307,8 @@ export interface AdminPortalMatterDetail {
   retention: MatterRetentionDetail;
   teamAssignments: MatterTeamAssignmentItem[];
   milestones: { id: number; title: string; description: string; eventDate: string; isCompleted: boolean; isClientVisible: boolean; createdByEmail: string }[];
-  ficaItems: { id: number; requirementName: string; status: string; notes: string; linkedDocumentId: number | null; updatedAt: string }[];
+  tasks: MatterTaskItem[];
+  ficaItems: { id: number; requirementName: string; category?: string; instructions?: string; dueDateUtc?: string | null; requestedByEmail?: string; status: string; notes: string; linkedDocumentId: number | null; updatedAt: string }[];
   documents: { id: number; originalFileName: string; contentType: string; sizeBytes: number; sha256Hash: string; category: string; folder: string; isClientVisible: boolean; uploadedByRole: string; uploadedByName: string; uploadedAt: string }[];
   signatures: { id: number; title: string; status: string; signingUrl: string; externalProvider: string; sourceDocumentId: number | null; signedDocumentId: number | null; verificationCode: string; requestedByEmail: string; requestedAt: string; signedAt: string | null }[];
   messages: { id: number; senderRole: string; senderName: string; body: string; createdAt: string }[];
@@ -598,6 +722,8 @@ export class AdminApiService {
     nextMilestoneTitle?: string;
     nextMilestoneDate?: string | null;
     retentionDays?: number;
+    templateId?: number | null;
+    sendTemplateSignature?: boolean;
   }): Observable<AdminPortalMatterDetail> {
     return this.http.post<AdminPortalMatterDetail>('/api/admin/portal/matters', payload, { headers: this.headers() });
   }
@@ -731,6 +857,74 @@ export class AdminApiService {
 
   getPortalUsage(): Observable<TenantUsageSummary> {
     return this.http.get<TenantUsageSummary>('/api/admin/portal/usage', { headers: this.headers() });
+  }
+
+  // ---- Lawyer Workbench, Notifications, Tasks, Document Requests, Templates & 1-Click E-Sign ----
+  getWorkbench(): Observable<WorkbenchResponse> {
+    return this.http.get<WorkbenchResponse>('/api/admin/portal/workbench', { headers: this.headers() });
+  }
+
+  markNotificationRead(id: number): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/notifications/${id}/read`, {}, { headers: this.headers() });
+  }
+
+  markAllNotificationsRead(): Observable<unknown> {
+    return this.http.post('/api/admin/portal/notifications/read-all', {}, { headers: this.headers() });
+  }
+
+  createMatterTask(matterId: number, payload: { title: string; description?: string; priority?: string; assignedToUserId?: number | null; dueDateUtc?: string | null }): Observable<MatterTaskItem> {
+    return this.http.post<MatterTaskItem>(`/api/admin/portal/matters/${matterId}/tasks`, payload, { headers: this.headers() });
+  }
+
+  updateMatterTask(taskId: number, payload: { title?: string; description?: string; priority?: string; status?: string; assignedToUserId?: number | null; clearAssignee?: boolean; dueDateUtc?: string | null; clearDueDate?: boolean }): Observable<MatterTaskItem> {
+    return this.http.put<MatterTaskItem>(`/api/admin/portal/tasks/${taskId}`, payload, { headers: this.headers() });
+  }
+
+  deleteMatterTask(taskId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/tasks/${taskId}`, { headers: this.headers() });
+  }
+
+  createDocumentRequest(matterId: number, payload: { requirementName: string; category?: string; instructions?: string; dueDateUtc?: string | null }): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/requests`, payload, { headers: this.headers() });
+  }
+
+  deleteDocumentRequest(itemId: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/requests/${itemId}`, { headers: this.headers() });
+  }
+
+  getTemplates(): Observable<FirmTemplateItem[]> {
+    return this.http.get<FirmTemplateItem[]>('/api/admin/portal/templates', { headers: this.headers() });
+  }
+
+  createTemplate(payload: Partial<FirmTemplateItem>): Observable<FirmTemplateItem> {
+    return this.http.post<FirmTemplateItem>('/api/admin/portal/templates', payload, { headers: this.headers() });
+  }
+
+  updateTemplate(id: number, payload: Partial<FirmTemplateItem>): Observable<FirmTemplateItem> {
+    return this.http.put<FirmTemplateItem>(`/api/admin/portal/templates/${id}`, payload, { headers: this.headers() });
+  }
+
+  deleteTemplate(id: number): Observable<void> {
+    return this.http.delete<void>(`/api/admin/portal/templates/${id}`, { headers: this.headers() });
+  }
+
+  applyTemplateToMatter(matterId: number, payload: { templateId: number; includeDocumentRequests: boolean; includeTasks: boolean; includeMilestones: boolean; generateAndSendSignature: boolean }): Observable<{ templateName: string; requestsAdded: number; tasksAdded: number; milestonesAdded: number; signatureRequestId: number | null }> {
+    return this.http.post<{ templateName: string; requestsAdded: number; tasksAdded: number; milestonesAdded: number; signatureRequestId: number | null }>(
+      `/api/admin/portal/matters/${matterId}/apply-template`,
+      payload,
+      { headers: this.headers() }
+    );
+  }
+
+  createSignatureFromTemplate(matterId: number, payload: { templateId?: number | null; title?: string; customBody?: string }): Observable<unknown> {
+    return this.http.post(`/api/admin/portal/matters/${matterId}/signatures/from-template`, payload, { headers: this.headers() });
+  }
+
+  uploadAndCreateSignature(matterId: number, file: File, title: string): Observable<unknown> {
+    const form = new FormData();
+    form.append('file', file);
+    form.append('title', title);
+    return this.http.post(`/api/admin/portal/matters/${matterId}/signatures/upload`, form, { headers: this.headers() });
   }
 
   // Benchmarks

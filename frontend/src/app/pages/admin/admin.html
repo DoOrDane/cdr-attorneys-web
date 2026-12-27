@@ -10,6 +10,19 @@
     </div>
 
     <div class="adm-topbar-actions">
+      @if (adminApi.isAuthenticated() && can('portal:read')) {
+        <button
+          type="button"
+          class="adm-btn adm-btn-ghost"
+          (click)="openPortalSection('workbench')"
+          title="View notifications & workbench"
+        >
+          Notifications
+          @if (unreadNotificationsCount() > 0) {
+            <span class="adm-nav-count" style="margin-left: 6px;">{{ unreadNotificationsCount() }}</span>
+          }
+        </button>
+      }
       <button type="button" class="adm-btn adm-btn-ghost" (click)="toggleTheme()" title="Toggle light/dark mode">
         @if (theme() === 'light') {
           <span>&#9790; Dark Mode</span>
@@ -136,10 +149,29 @@
           <button
             type="button"
             class="adm-nav-item"
+            [class.active]="activeTab() === 'portal' && portalSubTab() === 'workbench'"
+            (click)="openPortalSection('workbench')"
+          >
+            My Workbench
+            @if (unreadNotificationsCount() > 0) {
+              <span class="adm-nav-count">{{ unreadNotificationsCount() }}</span>
+            }
+          </button>
+          <button
+            type="button"
+            class="adm-nav-item"
             [class.active]="activeTab() === 'portal' && portalSubTab() === 'matters'"
             (click)="openPortalSection('matters')"
           >
             Matters
+          </button>
+          <button
+            type="button"
+            class="adm-nav-item"
+            [class.active]="activeTab() === 'portal' && portalSubTab() === 'templates'"
+            (click)="openPortalSection('templates')"
+          >
+            Templates
           </button>
           <button
             type="button"
@@ -703,6 +735,245 @@
               </div>
             }
 
+            <!-- 0. LAWYER WORKBENCH SHOW PAGE -->
+            @if (portalSubTab() === 'workbench') {
+              <div class="adm-section-head">
+                <div>
+                  <span class="adm-eyebrow">Daily Practice Command Centre</span>
+                  <h2>My Workbench</h2>
+                  <p class="adm-muted">Ethical-wall-safe notifications, incoming client uploads, tasks &amp; deadlines, and E-Signature status.</p>
+                </div>
+                <div class="adm-head-actions">
+                  <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="refreshWorkbenchQuietly()">Refresh</button>
+                  @if (unreadNotificationsCount() > 0) {
+                    <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="markAllNotificationsRead()">Mark All Read</button>
+                  }
+                </div>
+              </div>
+
+              @if (workbench(); as wb) {
+                <div class="adm-cards-grid" style="margin-bottom: 18px;">
+                  <div class="adm-card">
+                    <div class="adm-muted">Unread Notifications</div>
+                    <h3 style="margin: 6px 0;">{{ wb.summary.unreadNotifications }}</h3>
+                    <div class="adm-muted">{{ wb.summary.recentClientMessages }} recent client msg(s)</div>
+                  </div>
+                  <div class="adm-card">
+                    <div class="adm-muted">Docs Awaiting Review</div>
+                    <h3 style="margin: 6px 0;">{{ wb.summary.docsToReview }}</h3>
+                    <div class="adm-muted">Submitted by clients</div>
+                  </div>
+                  <div class="adm-card">
+                    <div class="adm-muted">Open Tasks</div>
+                    <h3 style="margin: 6px 0;">{{ wb.summary.openTasks }}</h3>
+                    <div class="adm-muted">{{ wb.summary.overdueTasks }} overdue</div>
+                  </div>
+                  <div class="adm-card">
+                    <div class="adm-muted">Pending E-Signatures</div>
+                    <h3 style="margin: 6px 0;">{{ wb.summary.pendingSignatures }}</h3>
+                    <div class="adm-muted">Awaiting client execution</div>
+                  </div>
+                </div>
+
+                <!-- Notifications Inbox -->
+                <div class="adm-card" style="margin-bottom: 16px;">
+                  <h3>Notifications Inbox</h3>
+                  @for (n of wb.notifications; track n.id) {
+                    <div class="adm-portal-row adm-row-clickable" [style.opacity]="n.isRead ? '0.68' : '1'" (click)="openNotification(n)">
+                      <div>
+                        <div class="adm-pill-row" style="margin-bottom: 4px;">
+                          @if (!n.isRead) { <span class="adm-badge adm-badge-brass">NEW</span> }
+                          <span class="adm-badge">{{ n.matterReference || n.kind }}</span>
+                          <span class="adm-muted">{{ n.createdAtUtc | date: 'short' }}</span>
+                        </div>
+                        <strong>{{ n.title }}</strong>
+                        @if (n.preview) {
+                          <div class="adm-muted">{{ n.preview }}</div>
+                        }
+                      </div>
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="$event.stopPropagation(); openNotification(n)">Open &rarr;</button>
+                    </div>
+                  } @empty {
+                    <p class="adm-muted" style="margin-top: 8px;">No notifications yet. Incoming client messages, uploads, and signed PDFs will appear here automatically.</p>
+                  }
+                </div>
+
+                <!-- Client Documents Awaiting Review -->
+                <div class="adm-card" style="margin-bottom: 16px;">
+                  <h3>Client Documents Awaiting Review</h3>
+                  @for (doc of wb.documentsAwaitingReview; track doc.id) {
+                    <div class="adm-portal-row">
+                      <div>
+                        <div class="adm-pill-row" style="margin-bottom: 4px;">
+                          <span class="adm-badge">{{ doc.matterReference }}</span>
+                          <span class="adm-badge adm-badge-brass">{{ doc.category }}</span>
+                        </div>
+                        <strong>{{ doc.requirementName }}</strong>
+                        <div class="adm-muted">{{ doc.clientName }} &middot; {{ doc.matterTitle }} @if (doc.linkedFileName) { &middot; {{ doc.linkedFileName }} }</div>
+                      </div>
+                      <div class="adm-head-actions">
+                        @if (doc.linkedDocumentId) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="downloadPortalDoc(doc.linkedDocumentId, doc.linkedFileName || 'document')">Download</button>
+                        }
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="reviewDocumentFromWorkbench(doc.matterId, doc.id, 'Verified', 'Verified by attorney.')">Verify &#10003;</button>
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="reviewDocumentFromWorkbench(doc.matterId, doc.id, 'ActionRequired', 'Please re-upload a clearer certified copy.')">Re-Upload</button>
+                      </div>
+                    </div>
+                  } @empty {
+                    <p class="adm-muted" style="margin-top: 8px;">No submitted client documents waiting for verification.</p>
+                  }
+                </div>
+
+                <!-- Tasks & Deadlines -->
+                <div class="adm-card" style="margin-bottom: 16px;">
+                  <div class="adm-section-head">
+                    <h3>Tasks &amp; Deadlines</h3>
+                    <div class="adm-head-actions">
+                      <button type="button" class="adm-btn adm-btn-sm" [class.adm-btn-primary]="taskFilter() === 'all'" [class.adm-btn-ghost]="taskFilter() !== 'all'" (click)="taskFilter.set('all')">All ({{ wb.myTasks.length }})</button>
+                      <button type="button" class="adm-btn adm-btn-sm" [class.adm-btn-primary]="taskFilter() === 'mine'" [class.adm-btn-ghost]="taskFilter() !== 'mine'" (click)="taskFilter.set('mine')">Assigned to Me</button>
+                      <button type="button" class="adm-btn adm-btn-sm" [class.adm-btn-primary]="taskFilter() === 'overdue'" [class.adm-btn-ghost]="taskFilter() !== 'overdue'" (click)="taskFilter.set('overdue')">Overdue ({{ wb.summary.overdueTasks }})</button>
+                    </div>
+                  </div>
+                  @for (t of filteredWorkbenchTasks(); track t.id) {
+                    <div class="adm-portal-row">
+                      <div>
+                        <div class="adm-pill-row" style="margin-bottom: 4px;">
+                          <span class="adm-badge">{{ t.matterReference }}</span>
+                          <span class="adm-badge" [class.adm-badge-warn]="t.isOverdue || t.priority === 'Urgent'" [class.adm-badge-brass]="t.priority === 'High' && !t.isOverdue">{{ t.priority }}</span>
+                          <span class="adm-muted">{{ t.assignedToName }} @if (t.dueDateUtc) { &middot; Due {{ t.dueDateUtc | date: 'mediumDate' }} }</span>
+                        </div>
+                        <strong>{{ t.title }}</strong>
+                        <div class="adm-muted">{{ t.matterTitle }} &middot; {{ t.status }}</div>
+                      </div>
+                      <div class="adm-head-actions">
+                        @if (t.status === 'Open') {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="setTaskStatus(t.id, 'InProgress')">Start</button>
+                        }
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="setTaskStatus(t.id, 'Done')">Mark Done</button>
+                        @if (t.matterId) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="jumpToMatter(t.matterId, 'tasks')">Matter &rarr;</button>
+                        }
+                      </div>
+                    </div>
+                  } @empty {
+                    <p class="adm-muted" style="margin-top: 8px;">No matching open tasks right now.</p>
+                  }
+                </div>
+
+                <!-- E-Signatures Tracker -->
+                <div class="adm-card">
+                  <h3>E-Signatures Tracker</h3>
+                  @for (s of wb.pendingSignatures; track s.id) {
+                    <div class="adm-portal-row">
+                      <div>
+                        <div class="adm-pill-row" style="margin-bottom: 4px;">
+                          <span class="adm-badge">{{ s.matterReference }}</span>
+                          <span class="adm-badge" [class.adm-badge-brass]="s.status === 'Signed'">{{ s.status }}</span>
+                          @if (s.verificationCode) { <code>{{ s.verificationCode }}</code> }
+                        </div>
+                        <strong>{{ s.title }}</strong>
+                        <div class="adm-muted">{{ s.clientName }} &middot; {{ s.matterTitle }}</div>
+                      </div>
+                      <div class="adm-head-actions">
+                        @if (s.signedDocumentId) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="previewPortalDoc(s.signedDocumentId, s.title + ' (Signed)')">Preview Signed</button>
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="downloadPortalDoc(s.signedDocumentId, s.title + '-SIGNED.pdf')">Download</button>
+                        } @else if (s.sourceDocumentId) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="previewPortalDoc(s.sourceDocumentId, s.title)">Preview PDF</button>
+                        }
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="jumpToMatter(s.matterId, 'vault')">Open &rarr;</button>
+                      </div>
+                    </div>
+                  } @empty {
+                    <p class="adm-muted" style="margin-top: 8px;">No signature requests yet.</p>
+                  }
+                </div>
+              } @else {
+                <div class="adm-card"><p class="adm-muted">Loading workbench…</p></div>
+              }
+            }
+
+            <!-- 0B. FIRM TEMPLATES SHOW PAGE -->
+            @if (portalSubTab() === 'templates') {
+              <div class="adm-section-head">
+                <div>
+                  <span class="adm-eyebrow">Reusable Practice Playbooks</span>
+                  <h2>Firm Templates</h2>
+                  <p class="adm-muted">Standardise new client onboarding, document requests, tasks, milestones, and auto-generated ECTA Mandate PDFs.</p>
+                </div>
+                <div class="adm-head-actions">
+                  @if (can('portal:create')) {
+                    <button type="button" class="adm-btn adm-btn-primary adm-btn-sm" (click)="showTemplateForm() ? showTemplateForm.set(false) : openNewTemplateForm()">
+                      {{ showTemplateForm() ? 'Cancel' : '+ New Template' }}
+                    </button>
+                  }
+                </div>
+              </div>
+
+              @if (showTemplateForm()) {
+                <div class="adm-card adm-editor-card" style="margin-bottom: 18px;">
+                  <h3>{{ templateForm.id ? 'Edit Firm Template' : 'Create Firm Template' }}</h3>
+                  <div class="adm-form-grid">
+                    <label class="adm-field"><span>Template Name *</span><input type="text" [(ngModel)]="templateForm.name" name="tfName" /></label>
+                    <label class="adm-field"><span>Practice Area</span><input type="text" [(ngModel)]="templateForm.practiceArea" name="tfArea" /></label>
+                    <label class="adm-field"><span>Default Status</span><input type="text" [(ngModel)]="templateForm.defaultStatus" name="tfStatus" /></label>
+                    <label class="adm-field"><span>Default Retention Days</span><input type="number" [(ngModel)]="templateForm.defaultRetentionDays" name="tfRet" /></label>
+                    <label class="adm-field"><span>E-Signature Document Title</span><input type="text" [(ngModel)]="templateForm.signatureTitle" name="tfSigTitle" placeholder="e.g. Client Mandate & Fee Agreement" /></label>
+                  </div>
+                  <label class="adm-field"><span>Description</span><input type="text" [(ngModel)]="templateForm.description" name="tfDesc" /></label>
+                  <label class="adm-field"><span>Default Matter Summary</span><textarea rows="2" [(ngModel)]="templateForm.defaultSummary" name="tfSum"></textarea></label>
+                  <label class="adm-field">
+                    <span>Document Requests (one per line: <code>Title | Category | Client Instructions | DueDays</code>)</span>
+                    <textarea rows="4" [(ngModel)]="templateForm.requestsText" name="tfReqs"></textarea>
+                  </label>
+                  <label class="adm-field">
+                    <span>Internal Tasks (one per line: <code>Title | Priority | DueDays</code>)</span>
+                    <textarea rows="3" [(ngModel)]="templateForm.tasksText" name="tfTasks"></textarea>
+                  </label>
+                  <label class="adm-field">
+                    <span>Milestones (one per line: <code>Title | Description | isCompleted | isClientVisible</code>)</span>
+                    <textarea rows="2" [(ngModel)]="templateForm.milestonesText" name="tfMs"></textarea>
+                  </label>
+                  <label class="adm-field">
+                    <span ngNonBindable>Agreement PDF Template Body (merge tokens: <code>{{FirmName}}</code>, <code>{{ClientName}}</code>, <code>{{ClientCompany}}</code>, <code>{{ClientEmail}}</code>, <code>{{ClientIdNumber}}</code>, <code>{{MatterReference}}</code>, <code>{{MatterTitle}}</code>, <code>{{Date}}</code>)</span>
+                    <textarea rows="10" [(ngModel)]="templateForm.documentBodyTemplate" name="tfBody"></textarea>
+                  </label>
+                  <div class="adm-form-actions">
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="saveTemplate()">Save Template</button>
+                  </div>
+                </div>
+              }
+
+              <div class="adm-cards-grid">
+                @for (t of firmTemplates(); track t.id) {
+                  <div class="adm-card">
+                    <div class="adm-section-head">
+                      <span class="adm-badge adm-badge-brass">{{ t.practiceArea || 'General' }}</span>
+                      @if (t.isSystemSeeded) { <span class="adm-badge">Default</span> }
+                    </div>
+                    <h3 style="margin: 8px 0 4px;">{{ t.name }}</h3>
+                    <p class="adm-muted">{{ t.description }}</p>
+                    <div class="adm-pill-row" style="margin: 10px 0;">
+                      <span class="adm-badge">{{ t.documentRequests.length }} Doc Requests</span>
+                      <span class="adm-badge">{{ t.tasks.length }} Tasks</span>
+                      <span class="adm-badge">{{ t.milestones.length }} Milestones</span>
+                      @if (t.documentBodyTemplate) { <span class="adm-badge adm-badge-brass">PDF E-Sign Ready</span> }
+                    </div>
+                    <div class="adm-form-actions">
+                      @if (can('portal:update')) {
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="openEditTemplateForm(t)">Edit</button>
+                      }
+                      @if (can('portal:delete')) {
+                        <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteTemplate(t.id)">Delete</button>
+                      }
+                    </div>
+                  </div>
+                } @empty {
+                  <div class="adm-card"><p class="adm-muted">No firm templates yet.</p></div>
+                }
+              </div>
+            }
+
             <!-- 1. CLIENTS & CREDENTIALS SHOW PAGE -->
             @if (portalSubTab() === 'clients') {
               <div class="adm-section-head">
@@ -1010,9 +1281,26 @@
                     </label>
                     <label class="adm-field"><span>Next Milestone</span><input type="text" [(ngModel)]="newMatter.nextMilestoneTitle" name="nmNext" /></label>
                   </div>
+                  <label class="adm-field">
+                    <span>Start from Firm Template (Optional)</span>
+                    <select [(ngModel)]="newMatter.templateId" name="nmTpl">
+                      <option [ngValue]="null">Standard Default Checklist (No Template)</option>
+                      @for (t of firmTemplates(); track t.id) {
+                        <option [ngValue]="t.id">{{ t.name }} ({{ t.documentRequests.length }} reqs &middot; {{ t.tasks.length }} tasks)</option>
+                      }
+                    </select>
+                  </label>
+                  @if (newMatter.templateId) {
+                    <label class="adm-checkbox" style="margin: 8px 0;">
+                      <input type="checkbox" [(ngModel)]="newMatter.sendTemplateSignature" name="nmSendSig" />
+                      Auto-generate template agreement PDF &amp; send straight to client for E-Signature
+                    </label>
+                  }
                   <label class="adm-field"><span>Summary</span><textarea rows="2" [(ngModel)]="newMatter.summary" name="nmSum"></textarea></label>
                   <div class="adm-form-actions">
-                    <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewMatter()">Open Matter (Auto-Seeds FICA)</button>
+                    <button type="button" class="adm-btn adm-btn-primary" (click)="submitNewMatter()">
+                      {{ newMatter.templateId ? 'Open Matter from Template' : 'Open Matter (Auto-Seeds FICA)' }}
+                    </button>
                   </div>
                 </div>
               }
@@ -1094,15 +1382,74 @@
                 </div>
               </div>
 
+              @if (pm.myCapabilities?.canEditMatter && firmTemplates().length > 0 && !pm.retention?.dataPurgedAtUtc) {
+                <div class="adm-card" style="padding: 10px 14px; margin-bottom: 12px; display: flex; flex-wrap: wrap; align-items: center; gap: 10px;">
+                  <span class="adm-muted"><strong>Apply Template:</strong></span>
+                  <select [(ngModel)]="applyTemplateId" name="atId" class="adm-sm-input" style="max-width: 300px;">
+                    @for (t of firmTemplates(); track t.id) {
+                      <option [ngValue]="t.id">{{ t.name }}</option>
+                    }
+                  </select>
+                  <label class="adm-checkbox"><input type="checkbox" [(ngModel)]="applyTemplateSendSig" name="atSig" /> Also send agreement PDF for E-Sign</label>
+                  <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="applyTemplateToSelectedMatter()">Apply Pack</button>
+                </div>
+              }
+
               <nav class="adm-show-tabs" aria-label="Matter workspace sections">
                 <button type="button" [class.active]="matterShowTab() === 'summary'" (click)="matterShowTab.set('summary')">Summary &amp; Milestones</button>
-                <button type="button" [class.active]="matterShowTab() === 'fica'" (click)="matterShowTab.set('fica')">FICA ({{ pm.ficaItems.length }})</button>
+                <button type="button" [class.active]="matterShowTab() === 'tasks'" (click)="matterShowTab.set('tasks')">Tasks ({{ pm.tasks ? pm.tasks.length : 0 }})</button>
+                <button type="button" [class.active]="matterShowTab() === 'fica'" (click)="matterShowTab.set('fica')">Requests &amp; FICA ({{ pm.ficaItems.length }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'vault'" (click)="matterShowTab.set('vault')">Vault &amp; E-Sign ({{ pm.documents.length }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'messages'" (click)="matterShowTab.set('messages')">Messages ({{ pm.myCapabilities?.canMessageClient ? pm.messages.length : 'Restricted' }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'billing'" (click)="matterShowTab.set('billing')">Trust &amp; Billing</button>
                 <button type="button" [class.active]="matterShowTab() === 'team'" (click)="matterShowTab.set('team')">Ethical Wall &amp; Team ({{ pm.teamAssignments.length }})</button>
                 <button type="button" [class.active]="matterShowTab() === 'retention'" (click)="matterShowTab.set('retention')">Retention &amp; POPIA</button>
               </nav>
+
+              <!-- SHOW TAB 1B: TASKS & DEADLINES -->
+              @if (matterShowTab() === 'tasks') {
+                <div class="adm-card">
+                  <h3>Matter Tasks &amp; Deadlines</h3>
+                  <p class="adm-muted">Track internal legal work, assign colleagues, and monitor overdue items from your Workbench.</p>
+                  <div class="adm-form-grid" style="margin: 12px 0;">
+                    <input type="text" [(ngModel)]="newTask.title" name="ntTitle" placeholder="Task title (e.g. Draft heads of argument)" class="adm-sm-input" />
+                    <select [(ngModel)]="newTask.priority" name="ntPri" class="adm-sm-input">
+                      @for (p of taskPriorities; track p) { <option [value]="p">{{ p }}</option> }
+                    </select>
+                    <select [(ngModel)]="newTask.assignedToUserId" name="ntUser" class="adm-sm-input">
+                      <option [ngValue]="null">Unassigned</option>
+                      @for (s of portalStaff(); track s.id) { <option [ngValue]="s.id">{{ s.fullName }}</option> }
+                    </select>
+                    <input type="date" [(ngModel)]="newTask.dueDate" name="ntDue" class="adm-sm-input" />
+                    <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewTask()">+ Add Task</button>
+                  </div>
+                  @for (t of pm.tasks || []; track t.id) {
+                    <div class="adm-portal-row">
+                      <div>
+                        <div class="adm-pill-row" style="margin-bottom: 4px;">
+                          <span class="adm-badge" [class.adm-badge-warn]="t.isOverdue || t.priority === 'Urgent'" [class.adm-badge-brass]="t.status === 'Done'">{{ t.status }}</span>
+                          <span class="adm-badge">{{ t.priority }}</span>
+                          <span class="adm-muted">{{ t.assignedToName }} @if (t.dueDateUtc) { &middot; Due {{ t.dueDateUtc | date: 'mediumDate' }} }</span>
+                        </div>
+                        <strong [style.text-decoration]="t.status === 'Done' ? 'line-through' : 'none'">{{ t.title }}</strong>
+                      </div>
+                      <div class="adm-head-actions">
+                        @if (t.status !== 'Done') {
+                          @if (t.status === 'Open') {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="setTaskStatus(t.id, 'InProgress', pm.id)">Start</button>
+                          }
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="setTaskStatus(t.id, 'Done', pm.id)">Done</button>
+                        } @else {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="setTaskStatus(t.id, 'Open', pm.id)">Re-Open</button>
+                        }
+                        @if (can('portal:delete')) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteTask(t.id)">Delete</button>
+                        }
+                      </div>
+                    </div>
+                  } @empty { <p class="adm-muted">No tasks yet on this matter.</p> }
+                </div>
+              }
 
               <!-- SHOW TAB 1: SUMMARY & MILESTONES -->
               @if (matterShowTab() === 'summary') {
@@ -1148,20 +1495,45 @@
                 </div>
               }
 
-              <!-- SHOW TAB 2: FICA -->
+              <!-- SHOW TAB 2: DOCUMENT REQUESTS & FICA -->
               @if (matterShowTab() === 'fica') {
                 <div class="adm-card">
-                  <h3>FICA &amp; Onboarding Checklist</h3>
-                  <p class="adm-muted">Review documents uploaded by the client and mark them Verified or Action Required.</p>
+                  <h3>Client Document Requests &amp; FICA Checklist</h3>
+                  <p class="adm-muted">Tell your client exactly what documents to upload with clear instructions and optional due dates.</p>
+
+                  @if (pm.myCapabilities?.canManageFica && !pm.retention?.dataPurgedAtUtc) {
+                    <div class="adm-form-grid" style="margin: 12px 0;">
+                      <input type="text" [(ngModel)]="newDocReq.requirementName" name="drName" placeholder="e.g. Latest Bank Statement" class="adm-sm-input" />
+                      <select [(ngModel)]="newDocReq.category" name="drCat" class="adm-sm-input">
+                        @for (c of requestCategories; track c) { <option [value]="c">{{ c }}</option> }
+                      </select>
+                      <input type="date" [(ngModel)]="newDocReq.dueDate" name="drDue" class="adm-sm-input" />
+                      <input type="text" [(ngModel)]="newDocReq.instructions" name="drInst" placeholder="Instructions shown to client…" class="adm-sm-input" />
+                      <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewDocumentRequest()">+ Request Document</button>
+                    </div>
+                  }
+
                   @for (f of pm.ficaItems; track f.id) {
                     <div class="adm-portal-row">
-                      <div>
+                      <div style="flex: 1;">
+                        <div class="adm-pill-row" style="margin-bottom: 4px;">
+                          <span class="adm-badge">{{ f.category || 'FICA' }}</span>
+                          <span class="adm-badge" [class.adm-badge-brass]="f.status === 'Verified'" [class.adm-badge-warn]="f.status === 'ActionRequired'">{{ f.status }}</span>
+                          @if (f.dueDateUtc) { <span class="adm-muted">Due {{ f.dueDateUtc | date: 'mediumDate' }}</span> }
+                        </div>
                         <strong>{{ f.requirementName }}</strong>
-                        <div class="adm-muted">{{ f.status }} {{ f.notes ? '— ' + f.notes : '' }}</div>
+                        @if (f.instructions) { <div class="adm-muted">{{ f.instructions }}</div> }
+                        @if (f.notes) { <div class="adm-muted"><em>Note:</em> {{ f.notes }}</div> }
                       </div>
                       <div class="adm-head-actions">
+                        @if (f.linkedDocumentId) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="downloadPortalDoc(f.linkedDocumentId, f.requirementName)">Download</button>
+                        }
                         <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" [disabled]="!pm.myCapabilities?.canManageFica" (click)="updateFicaStatus(f.id, 'Verified', f.notes)">Verify</button>
                         <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" [disabled]="!pm.myCapabilities?.canManageFica" (click)="updateFicaStatus(f.id, 'ActionRequired', 'Please re-upload a clearer certified copy.')">Action Required</button>
+                        @if (can('portal:delete') && pm.myCapabilities?.canManageFica) {
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-danger" (click)="deleteDocumentRequest(f.id)">Remove</button>
+                        }
                       </div>
                     </div>
                   }
@@ -1243,17 +1615,47 @@
 
                   <div class="adm-card">
                     <h3>E-Signature Requests (Native Groundwork E-Sign &middot; ECTA)</h3>
-                    @if (pm.myCapabilities?.canRequestSignatures) {
-                      <div class="adm-form-grid" style="margin-bottom: 12px;">
-                        <input type="text" [(ngModel)]="newSig.title" name="sgTitle" placeholder="e.g. Retainer Mandate Agreement" class="adm-sm-input" />
-                        <select [(ngModel)]="newSig.sourceDocumentId" name="sgDoc" class="adm-sm-input">
-                          <option [ngValue]="null">Select a PDF from Vault…</option>
-                          @for (pdf of pdfDocuments(pm); track pdf.id) {
-                            <option [ngValue]="pdf.id">{{ pdf.originalFileName }}</option>
-                          }
-                        </select>
-                        <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewSignature()">+ Send for Signature</button>
+                    @if (pm.myCapabilities?.canRequestSignatures && !pm.retention?.dataPurgedAtUtc) {
+                      <div class="adm-pill-row" style="margin: 10px 0 12px;">
+                        <button type="button" class="adm-btn adm-btn-sm" [class.adm-btn-primary]="sigMode() === 'template'" [class.adm-btn-ghost]="sigMode() !== 'template'" (click)="sigMode.set('template')">1. Generate from Template</button>
+                        <button type="button" class="adm-btn adm-btn-sm" [class.adm-btn-primary]="sigMode() === 'upload'" [class.adm-btn-ghost]="sigMode() !== 'upload'" (click)="sigMode.set('upload')">2. Upload PDF &amp; Send</button>
+                        <button type="button" class="adm-btn adm-btn-sm" [class.adm-btn-primary]="sigMode() === 'vault'" [class.adm-btn-ghost]="sigMode() !== 'vault'" (click)="sigMode.set('vault')">3. Existing Vault PDF</button>
                       </div>
+
+                      @if (sigMode() === 'template') {
+                        <div class="adm-form-grid" style="margin-bottom: 10px;">
+                          <select [(ngModel)]="sigTemplateId" (ngModelChange)="onSigTemplateSelected($event)" name="sgTpl" class="adm-sm-input">
+                            @for (t of firmTemplates(); track t.id) {
+                              <option [ngValue]="t.id">{{ t.name }}</option>
+                            }
+                          </select>
+                          <input type="text" [(ngModel)]="sigTemplateTitle" name="sgTplTitle" placeholder="Agreement title" class="adm-sm-input" />
+                        </div>
+                        <label class="adm-field">
+                          <span>Merged Agreement Text (tokens auto-filled on PDF generation)</span>
+                          <textarea rows="5" [(ngModel)]="sigTemplateCustomBody" name="sgTplBody"></textarea>
+                        </label>
+                        <div class="adm-form-actions" style="margin-bottom: 14px;">
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitSignatureFromTemplate()">Generate PDF &amp; Send for Signature</button>
+                        </div>
+                      } @else if (sigMode() === 'upload') {
+                        <div class="adm-form-grid" style="margin-bottom: 14px;">
+                          <input type="text" [(ngModel)]="sigUploadTitle" name="sgUpTitle" placeholder="e.g. Settlement Agreement" class="adm-sm-input" />
+                          <input type="file" accept=".pdf" (change)="onSigPdfFileSelected($event)" />
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitSignatureUpload()">Upload &amp; Send for Signature</button>
+                        </div>
+                      } @else {
+                        <div class="adm-form-grid" style="margin-bottom: 14px;">
+                          <input type="text" [(ngModel)]="newSig.title" name="sgTitle" placeholder="e.g. Retainer Mandate Agreement" class="adm-sm-input" />
+                          <select [(ngModel)]="newSig.sourceDocumentId" name="sgDoc" class="adm-sm-input">
+                            <option [ngValue]="null">Select a PDF from Vault…</option>
+                            @for (pdf of pdfDocuments(pm); track pdf.id) {
+                              <option [ngValue]="pdf.id">{{ pdf.originalFileName }}</option>
+                            }
+                          </select>
+                          <button type="button" class="adm-btn adm-btn-sm adm-btn-primary" (click)="submitNewSignature()">+ Send for Signature</button>
+                        </div>
+                      }
                     }
                     @for (s of pm.signatures; track s.id) {
                       <div class="adm-portal-row">
@@ -1266,7 +1668,11 @@
                           </div>
                         </div>
                         <div class="adm-head-actions">
+                          @if (s.sourceDocumentId && !s.signedDocumentId) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="previewPortalDoc(s.sourceDocumentId, s.title)">Preview PDF</button>
+                          }
                           @if (s.signedDocumentId) {
+                            <button type="button" class="adm-btn adm-btn-sm adm-btn-ghost" (click)="previewPortalDoc(s.signedDocumentId, s.title + ' (Signed)')">Preview Signed</button>
                             <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="downloadPortalDoc(s.signedDocumentId, s.title + '-SIGNED.pdf')">Download Signed PDF</button>
                           }
                           @if (s.status !== 'Signed' && pm.myCapabilities?.canRequestSignatures) {
@@ -1879,6 +2285,27 @@
           </section>
         }
       </main>
+    </div>
+  }
+
+  @if (previewPdfUrl(); as pdfUrl) {
+    <div
+      style="position: fixed; inset: 0; background: rgba(0,0,0,0.72); z-index: 1200; display: flex; align-items: center; justify-content: center; padding: 20px;"
+      role="dialog"
+      aria-modal="true"
+      (click)="closePdfPreview()"
+    >
+      <div
+        class="adm-card"
+        style="width: min(960px, 95vw); height: min(86vh, 880px); display: flex; flex-direction: column; padding: 14px;"
+        (click)="$event.stopPropagation()"
+      >
+        <div class="adm-section-head" style="margin-bottom: 10px;">
+          <h3 style="margin: 0;">{{ previewPdfTitle() }}</h3>
+          <button type="button" class="adm-btn adm-btn-sm adm-btn-outline" (click)="closePdfPreview()">Close</button>
+        </div>
+        <iframe [src]="pdfUrl" style="flex: 1; width: 100%; border: 1px solid var(--adm-border, #333); border-radius: 4px;" title="Encrypted PDF Preview"></iframe>
+      </div>
     </div>
   }
 </div>

@@ -50,6 +50,10 @@ export interface PortalActionItem {
   matterTitle: string;
   itemId: number;
   title: string;
+  category?: string;
+  instructions?: string;
+  dueDateUtc?: string | null;
+  sourceDocumentId?: number | null;
   status: string;
   notes: string;
   priority: number;
@@ -92,6 +96,9 @@ export interface PortalMilestone {
 export interface PortalFicaItem {
   id: number;
   requirementName: string;
+  category?: string;
+  instructions?: string;
+  dueDateUtc?: string | null;
   status: string;
   notes: string;
   linkedDocumentId: number | null;

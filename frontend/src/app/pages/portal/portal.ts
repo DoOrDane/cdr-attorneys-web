@@ -217,7 +217,7 @@ const VAULT_FOLDERS = [
                 <strong class="pt-kpi-val">{{ dash.summary.activeMatters }}</strong>
               </div>
               <button type="button" class="pt-kpi-card pt-kpi-btn" [class.pt-kpi-accent]="dash.summary.pendingFica > 0" (click)="matterTab.set('fica')">
-                <span class="pt-kpi-label">FICA Actions</span>
+                <span class="pt-kpi-label">Documents Needed</span>
                 <strong class="pt-kpi-val">{{ dash.summary.pendingFica }}</strong>
               </button>
               <button type="button" class="pt-kpi-card pt-kpi-btn" [class.pt-kpi-accent]="dash.summary.pendingSignatures > 0" (click)="matterTab.set('signatures')">
@@ -247,13 +247,19 @@ const VAULT_FOLDERS = [
                         <div>
                           <div class="pt-fica-meta" style="margin: 0 0 4px;">
                             <span class="pt-pill" [class.pt-pill-warn]="ai.status === 'ActionRequired'" [class.pt-pill-lg]="ai.kind === 'signature'">
-                              {{ ai.kind === 'signature' ? 'E-Signature' : (ai.status === 'ActionRequired' ? 'Re-Upload Needed' : 'FICA Document') }}
+                              {{ ai.kind === 'signature' ? 'E-Signature' : (ai.status === 'ActionRequired' ? 'Re-Upload Needed' : (ai.category || 'Document Request')) }}
                             </span>
                             <span class="pt-muted">{{ ai.matterReference }} &middot; {{ ai.matterTitle }}</span>
+                            @if (ai.dueDateUtc) {
+                              <span class="pt-muted">&middot; Due {{ ai.dueDateUtc | date: 'mediumDate' }}</span>
+                            }
                           </div>
                           <strong>{{ ai.title }}</strong>
-                          @if (ai.notes) {
-                            <div class="pt-muted" style="font-size: 12.5px;">{{ ai.notes }}</div>
+                          @if (ai.instructions) {
+                            <div class="pt-muted" style="font-size: 12.5px; margin-top: 2px;">{{ ai.instructions }}</div>
+                          }
+                          @if (ai.notes && ai.notes !== ai.instructions) {
+                            <div class="pt-muted" style="font-size: 12px; margin-top: 2px;"><em>Note:</em> {{ ai.notes }}</div>
                           }
                         </div>
                         <div class="pt-topbar-actions">
@@ -350,7 +356,7 @@ const VAULT_FOLDERS = [
                     <nav class="pt-tabs" aria-label="Matter sections">
                       <button type="button" [class.active]="matterTab() === 'overview'" (click)="matterTab.set('overview')">Overview &amp; Timeline</button>
                       <button type="button" [class.active]="matterTab() === 'fica'" (click)="matterTab.set('fica')">
-                        FICA ({{ pendingFicaCount(matter) }})
+                        Document Requests ({{ pendingFicaCount(matter) }})
                       </button>
                       <button type="button" [class.active]="matterTab() === 'vault'" (click)="matterTab.set('vault')">
                         Encrypted Vault ({{ matter.documents.length }})
@@ -508,36 +514,43 @@ const VAULT_FOLDERS = [
                       </div>
                     }
 
-                    <!-- FICA -->
+                    <!-- DOCUMENT REQUESTS & FICA -->
                     @if (matterTab() === 'fica') {
                       <div class="pt-card">
-                        <h3>FICA &amp; Onboarding Checklist</h3>
+                        <h3>Requested Documents &amp; FICA Checklist</h3>
                         <p class="pt-muted">
-                          Upload FICA documents directly into your encrypted vault below. All uploads are malware-scanned before encryption.
+                          Each item below includes exact instructions from your attorney. Uploads are malware-scanned and encrypted with AES-256-GCM before entering your vault.
                         </p>
                         <div class="pt-fica-list">
                           @for (item of matter.ficaItems; track item.id) {
                             <div class="pt-fica-row">
                               <div>
-                                <strong>{{ item.requirementName }}</strong>
-                                <div class="pt-fica-meta">
+                                <div class="pt-fica-meta" style="margin: 0 0 4px;">
+                                  <span class="pt-pill">{{ item.category || 'FICA' }}</span>
                                   <span class="pt-pill" [class.pt-pill-ok]="item.status === 'Verified'" [class.pt-pill-warn]="item.status === 'ActionRequired'">
-                                    {{ item.status }}
+                                    {{ item.status === 'Submitted' ? 'Submitted — Under Review' : item.status }}
                                   </span>
-                                  @if (item.notes) {
-                                    <span class="pt-muted">{{ item.notes }}</span>
+                                  @if (item.dueDateUtc) {
+                                    <span class="pt-muted">Due {{ item.dueDateUtc | date: 'mediumDate' }}</span>
                                   }
                                 </div>
+                                <strong>{{ item.requirementName }}</strong>
+                                @if (item.instructions) {
+                                  <div class="pt-muted" style="font-size: 12.5px; margin-top: 3px;">{{ item.instructions }}</div>
+                                }
+                                @if (item.notes) {
+                                  <div class="pt-muted" style="font-size: 12px; margin-top: 3px;"><em>Attorney Note:</em> {{ item.notes }}</div>
+                                }
                               </div>
                               @if (item.status !== 'Verified') {
                                 <label class="pt-btn pt-btn-outline pt-btn-sm pt-file-btn">
-                                  {{ uploading() ? 'Scanning & Encrypting…' : 'Upload Encrypted Copy' }}
+                                  {{ uploading() ? 'Scanning & Encrypting…' : (item.status === 'Submitted' ? 'Replace Upload' : 'Upload Encrypted Copy') }}
                                   <input
                                     type="file"
                                     accept=".pdf,.docx,.doc,.xlsx,.xls,.jpg,.jpeg,.png,.webp,.txt"
                                     hidden
                                     [disabled]="uploading()"
-                                    (change)="onUploadFile($event, matter.id, 'FICA', 'FICA', item)"
+                                    (change)="onUploadFile($event, matter.id, item.category || 'FICA', item.category === 'FICA' ? 'FICA' : 'Correspondence', item)"
                                   />
                                 </label>
                               }

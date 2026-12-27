@@ -1,5 +1,6 @@
-import { Component, OnInit, computed, inject, signal } from '@angular/core';
+import { Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { DatePipe, DecimalPipe } from '@angular/common';
+import { DomSanitizer, SafeResourceUrl } from '@angular/platform-browser';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import {
@@ -11,21 +12,25 @@ import {
   AdminRoleRecord,
   AdminUserRecord,
   BenchmarkRunItem,
+  FirmTemplateItem,
+  MatterTaskItem,
   MediaFileItem,
   PortalAuditLogItem,
   PortalShareLinkItem,
   PortalStaffUser,
   RetentionAlertsResponse,
   SiteContentItem,
+  StaffNotificationItem,
   TenantUsageSummary,
+  WorkbenchResponse,
 } from '../../services/admin-api.service';
 import { ApiService, ArticleDetail, PracticeArea } from '../../services/api.service';
 import { SeoService } from '../../services/seo.service';
 import { ThemeService } from '../../services/theme.service';
 
 type AdminTab = 'overview' | 'blog' | 'content' | 'media' | 'portal' | 'benchmarks' | 'users';
-type PortalSubTab = 'matters' | 'clients' | 'retention' | 'usage' | 'audit';
-type MatterShowTab = 'summary' | 'fica' | 'vault' | 'messages' | 'billing' | 'team' | 'retention';
+type PortalSubTab = 'workbench' | 'matters' | 'templates' | 'clients' | 'retention' | 'usage' | 'audit';
+type MatterShowTab = 'summary' | 'tasks' | 'fica' | 'vault' | 'messages' | 'billing' | 'team' | 'retention';
 type UsersSubTab = 'users' | 'groups' | 'roles';
 type AuthView = 'login' | 'forgot' | 'reset';
 
@@ -35,12 +40,14 @@ type AuthView = 'login' | 'forgot' | 'reset';
   templateUrl: './admin.html',
   styleUrl: './admin.css',
 })
-export class AdminComponent implements OnInit {
+export class AdminComponent implements OnInit, OnDestroy {
   readonly adminApi = inject(AdminApiService);
   private readonly publicApi = inject(ApiService);
   private readonly seo = inject(SeoService);
+  private readonly sanitizer = inject(DomSanitizer);
   readonly themeService = inject(ThemeService);
   readonly theme = this.themeService.theme;
+  private workbenchPollTimer: ReturnType<typeof setInterval> | null = null;
 
   readonly authView = signal<AuthView>('login');
   readonly activeTab = signal<AdminTab>('overview');
@@ -73,6 +80,41 @@ export class AdminComponent implements OnInit {
   readonly portalStaff = signal<PortalStaffUser[]>([]);
   readonly retentionAlerts = signal<RetentionAlertsResponse | null>(null);
   readonly tenantUsage = signal<TenantUsageSummary | null>(null);
+  readonly workbench = signal<WorkbenchResponse | null>(null);
+  readonly firmTemplates = signal<FirmTemplateItem[]>([]);
+  readonly taskFilter = signal<'all' | 'mine' | 'overdue'>('all');
+  readonly editingTemplate = signal<FirmTemplateItem | null>(null);
+  readonly showTemplateForm = signal(false);
+  readonly previewPdfUrl = signal<SafeResourceUrl | null>(null);
+  readonly previewPdfTitle = signal<string>('');
+  private previewBlobUrl: string | null = null;
+  readonly requestCategories = ['FICA', 'Supporting Document', 'Contract', 'Financial', 'Court / Litigation'];
+  readonly taskPriorities = ['Low', 'Normal', 'High', 'Urgent'];
+  readonly sigMode = signal<'template' | 'upload' | 'vault'>('template');
+  sigTemplateId: number | null = null;
+  sigTemplateTitle = '';
+  sigTemplateCustomBody = '';
+  sigUploadTitle = '';
+  sigUploadFile: File | null = null;
+  applyTemplateId: number | null = null;
+  applyTemplateSendSig = true;
+  newTask = { title: '', description: '', priority: 'Normal', assignedToUserId: null as number | null, dueDate: '' };
+  newDocReq = { requirementName: '', category: 'Supporting Document', instructions: '', dueDate: '' };
+  requestNotesDraft: Record<number, string> = {};
+  templateForm = {
+    id: null as number | null,
+    name: '',
+    practiceArea: 'Corporate & Commercial Law',
+    description: '',
+    defaultRetentionDays: 1825,
+    defaultStatus: 'Onboarding & FICA',
+    defaultSummary: '',
+    signatureTitle: '',
+    documentBodyTemplate: '',
+    requestsText: '',
+    tasksText: '',
+    milestonesText: '',
+  };
   readonly selectedPortalMatter = signal<AdminPortalMatterDetail | null>(null);
   readonly portalAuditLogs = signal<PortalAuditLogItem[]>([]);
   readonly portalShareLinks = signal<PortalShareLinkItem[]>([]);
@@ -89,7 +131,7 @@ export class AdminComponent implements OnInit {
 
   // Portal attorney workbench forms (zero hardcoded names)
   newClient = { fullName: '', companyName: '', email: '', phone: '', idOrRegNumber: '', clientType: 'Individual', nextcloudFolderUrl: '', sendEmail: false };
-  newMatter = { clientId: 0, title: '', practiceArea: 'Corporate & Commercial Law', status: 'Onboarding & FICA', progressPercent: 15, leadAttorneyUserId: 0, summary: '', nextMilestoneTitle: '', retentionDays: 1825 };
+  newMatter = { clientId: 0, title: '', practiceArea: 'Corporate & Commercial Law', status: 'Onboarding & FICA', progressPercent: 15, leadAttorneyUserId: 0, summary: '', nextMilestoneTitle: '', retentionDays: 1825, templateId: null as number | null, sendTemplateSignature: true };
   matterEdit = { title: '', practiceArea: '', status: 'Active', progressPercent: 25, leadAttorneyUserId: null as number | null, summary: '', nextMilestoneTitle: '' };
   teamForm = {
     userId: 0,
@@ -239,12 +281,51 @@ export class AdminComponent implements OnInit {
     return u.isSuperUser || this.can('blog:read') || this.can('content:read') || this.can('users:read');
   });
 
+  readonly filteredWorkbenchTasks = computed(() => {
+    const list = this.workbench()?.myTasks ?? [];
+    const f = this.taskFilter();
+    if (f === 'mine') return list.filter((t) => t.isAssignedToMe);
+    if (f === 'overdue') return list.filter((t) => t.isOverdue);
+    return list;
+  });
+
+  readonly unreadNotificationsCount = computed(() => this.workbench()?.summary.unreadNotifications ?? 0);
+
   private applyDefaultLandingTab(): void {
     if (this.can('portal:read') && !this.hasCmsOrUserAccess()) {
       this.activeTab.set('portal');
-      this.portalSubTab.set('matters');
+      this.portalSubTab.set('workbench');
       this.selectedPortalMatter.set(null);
     }
+  }
+
+  private startWorkbenchPolling(): void {
+    this.stopWorkbenchPolling();
+    if (typeof window === 'undefined') return;
+    this.workbenchPollTimer = setInterval(() => {
+      if (this.adminApi.isAuthenticated() && this.can('portal:read')) {
+        this.refreshWorkbenchQuietly();
+      }
+    }, 30000);
+  }
+
+  private stopWorkbenchPolling(): void {
+    if (this.workbenchPollTimer) {
+      clearInterval(this.workbenchPollTimer);
+      this.workbenchPollTimer = null;
+    }
+  }
+
+  refreshWorkbenchQuietly(): void {
+    this.adminApi.getWorkbench().subscribe({
+      next: (wb) => this.workbench.set(wb),
+      error: () => {},
+    });
+  }
+
+  ngOnDestroy(): void {
+    this.stopWorkbenchPolling();
+    this.closePdfPreview();
   }
 
   ngOnInit(): void {
@@ -259,6 +340,7 @@ export class AdminComponent implements OnInit {
         next: () => {
           this.applyDefaultLandingTab();
           this.loadPermittedData();
+          this.startWorkbenchPolling();
         },
         error: () => this.adminApi.logout(),
       });
@@ -294,6 +376,7 @@ export class AdminComponent implements OnInit {
         this.activeTab.set('overview');
         this.applyDefaultLandingTab();
         this.loadPermittedData();
+        this.startWorkbenchPolling();
         this.notify('success', 'Signed in to De Rose Admin.');
       },
       error: (err) => {
@@ -342,6 +425,8 @@ export class AdminComponent implements OnInit {
   }
 
   signOut(): void {
+    this.stopWorkbenchPolling();
+    this.closePdfPreview();
     this.adminApi.logout();
     this.articles.set([]);
     this.siteContents.set([]);
@@ -352,6 +437,8 @@ export class AdminComponent implements OnInit {
     this.selectedPortalMatter.set(null);
     this.portalAuditLogs.set([]);
     this.tenantUsage.set(null);
+    this.workbench.set(null);
+    this.firmTemplates.set([]);
     this.benchmarkRuns.set([]);
     this.issuedCredentials.set(null);
     this.users.set([]);
@@ -443,6 +530,23 @@ export class AdminComponent implements OnInit {
       });
       this.adminApi.getPortalAuditLogs().subscribe({
         next: (list) => this.portalAuditLogs.set(list),
+        error: () => {},
+      });
+      this.adminApi.getWorkbench().subscribe({
+        next: (wb) => this.workbench.set(wb),
+        error: () => {},
+      });
+      this.adminApi.getTemplates().subscribe({
+        next: (tpls) => {
+          this.firmTemplates.set(tpls);
+          if (tpls.length > 0 && !this.sigTemplateId) {
+            this.sigTemplateId = tpls[0].id;
+            this.onSigTemplateSelected(tpls[0].id);
+          }
+          if (tpls.length > 0 && !this.applyTemplateId) {
+            this.applyTemplateId = tpls[0].id;
+          }
+        },
         error: () => {},
       });
     }
@@ -902,15 +1006,20 @@ export class AdminComponent implements OnInit {
       this.notify('error', 'Select a client, Lead Attorney, and enter a matter title.');
       return;
     }
-    this.adminApi.createPortalMatter(this.newMatter).subscribe({
+    this.adminApi.createPortalMatter({
+      ...this.newMatter,
+      templateId: this.newMatter.templateId || null,
+      sendTemplateSignature: !!this.newMatter.templateId && this.newMatter.sendTemplateSignature,
+    }).subscribe({
       next: (created) => {
         this.showNewMatterForm.set(false);
         this.newMatter.title = '';
         this.newMatter.summary = '';
         this.newMatter.nextMilestoneTitle = '';
         this.selectedPortalMatter.set(created);
+        this.matterShowTab.set('summary');
         this.loadPermittedData();
-        this.notify('success', `Matter ${created.referenceNumber} opened.`);
+        this.notify('success', `Matter ${created.referenceNumber} opened${this.newMatter.templateId ? ' from template' : ''}.`);
       },
       error: (err) => this.notify('error', this.extractError(err, 'Failed to open matter.')),
     });
@@ -1356,5 +1465,325 @@ export class AdminComponent implements OnInit {
       },
       error: (err) => this.notify('error', this.extractError(err, 'Failed to delete group.')),
     });
+  }
+
+  // ---- Notifications & Workbench ----
+  openNotification(n: StaffNotificationItem): void {
+    this.adminApi.markNotificationRead(n.id).subscribe({
+      next: () => this.refreshWorkbenchQuietly(),
+      error: () => {},
+    });
+    if (n.matterId) {
+      const tab = (['summary', 'tasks', 'fica', 'vault', 'messages', 'billing', 'team', 'retention'].includes(n.targetTab)
+        ? n.targetTab
+        : 'summary') as MatterShowTab;
+      this.jumpToMatter(n.matterId, tab);
+    }
+  }
+
+  markAllNotificationsRead(): void {
+    this.adminApi.markAllNotificationsRead().subscribe({
+      next: () => {
+        this.refreshWorkbenchQuietly();
+        this.notify('success', 'All notifications marked read.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to mark notifications read.')),
+    });
+  }
+
+  // ---- Tasks ----
+  submitNewTask(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.newTask.title.trim()) {
+      this.notify('error', 'Enter a task title.');
+      return;
+    }
+    this.adminApi.createMatterTask(m.id, {
+      title: this.newTask.title.trim(),
+      description: this.newTask.description.trim(),
+      priority: this.newTask.priority,
+      assignedToUserId: this.newTask.assignedToUserId,
+      dueDateUtc: this.newTask.dueDate ? new Date(this.newTask.dueDate + 'T17:00:00Z').toISOString() : null,
+    }).subscribe({
+      next: () => {
+        this.newTask = { title: '', description: '', priority: 'Normal', assignedToUserId: this.adminApi.currentUser()?.id ?? null, dueDate: '' };
+        this.selectPortalMatter(m.id);
+        this.refreshWorkbenchQuietly();
+        this.notify('success', 'Task added.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to add task.')),
+    });
+  }
+
+  setTaskStatus(taskId: number, status: string, refreshMatterId?: number): void {
+    this.adminApi.updateMatterTask(taskId, { status }).subscribe({
+      next: () => {
+        if (refreshMatterId) this.selectPortalMatter(refreshMatterId);
+        this.refreshWorkbenchQuietly();
+        this.notify('success', `Task marked ${status}.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update task.')),
+    });
+  }
+
+  deleteTask(taskId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    this.adminApi.deleteMatterTask(taskId).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.refreshWorkbenchQuietly();
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to delete task.')),
+    });
+  }
+
+  // ---- Custom Client Document Requests ----
+  submitNewDocumentRequest(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.newDocReq.requirementName.trim()) {
+      this.notify('error', 'Enter a document request title.');
+      return;
+    }
+    this.adminApi.createDocumentRequest(m.id, {
+      requirementName: this.newDocReq.requirementName.trim(),
+      category: this.newDocReq.category,
+      instructions: this.newDocReq.instructions.trim(),
+      dueDateUtc: this.newDocReq.dueDate ? new Date(this.newDocReq.dueDate + 'T17:00:00Z').toISOString() : null,
+    }).subscribe({
+      next: () => {
+        this.newDocReq = { requirementName: '', category: 'Supporting Document', instructions: '', dueDate: '' };
+        this.selectPortalMatter(m.id);
+        this.notify('success', 'Document request added to client checklist.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to add document request.')),
+    });
+  }
+
+  deleteDocumentRequest(itemId: number): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !confirm('Remove this document request from the checklist?')) return;
+    this.adminApi.deleteDocumentRequest(itemId).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.refreshWorkbenchQuietly();
+        this.notify('success', 'Document request removed.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to remove request.')),
+    });
+  }
+
+  reviewDocumentFromWorkbench(matterId: number, itemId: number, status: string, defaultNote: string): void {
+    this.adminApi.updatePortalFica(itemId, status, defaultNote).subscribe({
+      next: () => {
+        this.refreshWorkbenchQuietly();
+        if (this.selectedPortalMatter()?.id === matterId) this.selectPortalMatter(matterId);
+        this.notify('success', `Document marked ${status}.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to update document review status.')),
+    });
+  }
+
+  // ---- Firm Templates ----
+  openNewTemplateForm(): void {
+    this.templateForm = {
+      id: null,
+      name: '',
+      practiceArea: 'Corporate & Commercial Law',
+      description: '',
+      defaultRetentionDays: 1825,
+      defaultStatus: 'Onboarding & FICA',
+      defaultSummary: '',
+      signatureTitle: '',
+      documentBodyTemplate: '',
+      requestsText: 'Certified Copy of SA ID / Passport | FICA | Clear colour scan certified within 3 months. | 5\nProof of Residential Address | FICA | Dated within 3 months. | 5',
+      tasksText: 'Review submitted FICA pack | High | 3\nConfirm retainer deposit | Normal | 5',
+      milestonesText: 'Matter Opened — Intake Issued | Encrypted vault open and checklist sent. | true | true',
+    };
+    this.showTemplateForm.set(true);
+  }
+
+  openEditTemplateForm(t: FirmTemplateItem): void {
+    this.templateForm = {
+      id: t.id,
+      name: t.name,
+      practiceArea: t.practiceArea,
+      description: t.description,
+      defaultRetentionDays: t.defaultRetentionDays,
+      defaultStatus: t.defaultStatus,
+      defaultSummary: t.defaultSummary,
+      signatureTitle: t.signatureTitle,
+      documentBodyTemplate: t.documentBodyTemplate,
+      requestsText: (t.documentRequests ?? []).map((r) => `${r.name} | ${r.category} | ${r.instructions} | ${r.dueInDays ?? 7}`).join('\n'),
+      tasksText: (t.tasks ?? []).map((x) => `${x.title} | ${x.priority} | ${x.dueInDays ?? 5}`).join('\n'),
+      milestonesText: (t.milestones ?? []).map((ms) => `${ms.title} | ${ms.description} | ${ms.isCompleted} | ${ms.isClientVisible}`).join('\n'),
+    };
+    this.showTemplateForm.set(true);
+  }
+
+  saveTemplate(): void {
+    if (!this.templateForm.name.trim()) {
+      this.notify('error', 'Template name is required.');
+      return;
+    }
+    const documentRequests = this.templateForm.requestsText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => {
+        const [name, category, instructions, due] = l.split('|').map((s) => s.trim());
+        return { name, category: category || 'FICA', instructions: instructions || '', dueInDays: Number(due) || 7 };
+      });
+    const tasks = this.templateForm.tasksText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => {
+        const [title, priority, due] = l.split('|').map((s) => s.trim());
+        return { title, priority: priority || 'Normal', dueInDays: Number(due) || 5 };
+      });
+    const milestones = this.templateForm.milestonesText
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .map((l) => {
+        const [title, description, done, vis] = l.split('|').map((s) => s.trim());
+        return { title, description: description || '', isCompleted: done === 'true', isClientVisible: vis !== 'false' };
+      });
+
+    const payload: Partial<FirmTemplateItem> = {
+      name: this.templateForm.name.trim(),
+      practiceArea: this.templateForm.practiceArea.trim(),
+      description: this.templateForm.description.trim(),
+      defaultRetentionDays: Number(this.templateForm.defaultRetentionDays) || 1825,
+      defaultStatus: this.templateForm.defaultStatus.trim() || 'Onboarding & FICA',
+      defaultSummary: this.templateForm.defaultSummary.trim(),
+      signatureTitle: this.templateForm.signatureTitle.trim(),
+      documentBodyTemplate: this.templateForm.documentBodyTemplate.trim(),
+      documentRequests,
+      tasks,
+      milestones,
+    };
+
+    const req$ = this.templateForm.id
+      ? this.adminApi.updateTemplate(this.templateForm.id, payload)
+      : this.adminApi.createTemplate(payload);
+
+    req$.subscribe({
+      next: () => {
+        this.showTemplateForm.set(false);
+        this.adminApi.getTemplates().subscribe({ next: (list) => this.firmTemplates.set(list) });
+        this.notify('success', this.templateForm.id ? 'Template updated.' : 'Template created.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to save template.')),
+    });
+  }
+
+  deleteTemplate(id: number): void {
+    if (!confirm('Delete this firm template? Existing matters are unaffected.')) return;
+    this.adminApi.deleteTemplate(id).subscribe({
+      next: () => {
+        this.adminApi.getTemplates().subscribe({ next: (list) => this.firmTemplates.set(list) });
+        this.notify('success', 'Template deleted.');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to delete template.')),
+    });
+  }
+
+  applyTemplateToSelectedMatter(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.applyTemplateId) return;
+    this.adminApi.applyTemplateToMatter(m.id, {
+      templateId: this.applyTemplateId,
+      includeDocumentRequests: true,
+      includeTasks: true,
+      includeMilestones: true,
+      generateAndSendSignature: this.applyTemplateSendSig,
+    }).subscribe({
+      next: (res) => {
+        this.selectPortalMatter(m.id);
+        this.refreshWorkbenchQuietly();
+        this.notify('success', `Applied "${res.templateName}": +${res.requestsAdded} requests, +${res.tasksAdded} tasks, +${res.milestonesAdded} milestones${res.signatureRequestId ? ', PDF sent for e-sign' : ''}.`);
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to apply template.')),
+    });
+  }
+
+  // ---- 1-Click E-Signature Creation & PDF Preview ----
+  onSigTemplateSelected(templateId: number | null): void {
+    const tpl = this.firmTemplates().find((t) => t.id === templateId);
+    if (tpl) {
+      this.sigTemplateTitle = tpl.signatureTitle || tpl.name;
+      this.sigTemplateCustomBody = tpl.documentBodyTemplate || '';
+    }
+  }
+
+  submitSignatureFromTemplate(): void {
+    const m = this.selectedPortalMatter();
+    if (!m) return;
+    if (!this.sigTemplateTitle.trim() || !this.sigTemplateCustomBody.trim()) {
+      this.notify('error', 'Select a template or enter a title and agreement wording.');
+      return;
+    }
+    this.adminApi.createSignatureFromTemplate(m.id, {
+      templateId: this.sigTemplateId,
+      title: this.sigTemplateTitle.trim(),
+      customBody: this.sigTemplateCustomBody.trim(),
+    }).subscribe({
+      next: () => {
+        this.selectPortalMatter(m.id);
+        this.refreshWorkbenchQuietly();
+        this.notify('success', 'PDF generated, encrypted, and sent to client for E-Signature!');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to generate signature PDF.')),
+    });
+  }
+
+  onSigPdfFileSelected(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    this.sigUploadFile = input.files?.[0] ?? null;
+    if (this.sigUploadFile && !this.sigUploadTitle.trim()) {
+      this.sigUploadTitle = this.sigUploadFile.name.replace(/\.pdf$/i, '').replace(/[-_]+/g, ' ');
+    }
+  }
+
+  submitSignatureUpload(): void {
+    const m = this.selectedPortalMatter();
+    if (!m || !this.sigUploadFile) {
+      this.notify('error', 'Attach a PDF file to send for signature.');
+      return;
+    }
+    this.adminApi.uploadAndCreateSignature(m.id, this.sigUploadFile, this.sigUploadTitle.trim()).subscribe({
+      next: () => {
+        this.sigUploadFile = null;
+        this.sigUploadTitle = '';
+        this.selectPortalMatter(m.id);
+        this.refreshWorkbenchQuietly();
+        this.notify('success', 'PDF scanned, encrypted, and sent to client for E-Signature!');
+      },
+      error: (err) => this.notify('error', this.extractError(err, 'Failed to upload PDF for signature.')),
+    });
+  }
+
+  previewPortalDoc(docId: number, title: string): void {
+    this.closePdfPreview();
+    this.adminApi.downloadPortalDocument(docId).subscribe({
+      next: (blob) => {
+        const pdfBlob = blob.type === 'application/pdf' ? blob : new Blob([blob], { type: 'application/pdf' });
+        this.previewBlobUrl = URL.createObjectURL(pdfBlob);
+        this.previewPdfTitle.set(title);
+        this.previewPdfUrl.set(this.sanitizer.bypassSecurityTrustResourceUrl(this.previewBlobUrl));
+      },
+      error: () => this.notify('error', 'Failed to decrypt PDF preview.'),
+    });
+  }
+
+  closePdfPreview(): void {
+    this.previewPdfUrl.set(null);
+    this.previewPdfTitle.set('');
+    if (this.previewBlobUrl) {
+      URL.revokeObjectURL(this.previewBlobUrl);
+      this.previewBlobUrl = null;
+    }
   }
 }
